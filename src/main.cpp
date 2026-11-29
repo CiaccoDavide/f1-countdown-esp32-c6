@@ -136,6 +136,7 @@ static void debugConsole() {
     else if (!strcmp(l, "nodetail")) ui_debugDetail(0, 0);
     else if (!strcmp(l, "reader")) news_debugOpen();
     else if (!strcmp(l, "noreader")) news_debugClose();
+    else if (!strncmp(l, "nav ", 4)) ui_nav(atoi(l + 4));
     else if (!strcmp(l, "snap")) ui_debugSnap();
     else if (!strcmp(l, "live")) { dbgNow = 0; ui_debugFreeze(0); dbgNet = false; }
     Serial.println("OK");

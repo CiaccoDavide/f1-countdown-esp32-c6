@@ -50,7 +50,17 @@ A standalone Formula 1 dashboard for the **Waveshare ESP32-C6-Touch-LCD-1.47**. 
 
 ## Screenshots
 
-All images are captured from the running board. A debug firmware build freezes animation time, simulates the date and dumps the framebuffer over USB (see [Regenerating screenshots](#regenerating-screenshots)). Dates differ between images so that each state is represented.
+All images and animations are captured from the running board. A debug firmware build freezes animation time, simulates the date and dumps the framebuffer over USB (see [Regenerating screenshots and GIFs](#regenerating-screenshots-and-gifs)). Dates differ between images so that each state is represented.
+
+### Animations
+
+| Boot sequence | Live countdown |
+|:--:|:--:|
+| ![Boot sequence](docs/gifs/boot.gif) | ![Live countdown](docs/gifs/countdown.gif) |
+| **Swiping through the views** | **News reader** |
+| ![Swiping through the views](docs/gifs/views.gif) | ![News reader](docs/gifs/news-reader.gif) |
+| **Calendar auto-scroll** | **Season-end standings** (podium scrolls away) |
+| ![Calendar auto-scroll](docs/gifs/calendar.gif) | ![Season-end standings](docs/gifs/season-over.gif) |
 
 ### Boot and connection
 
@@ -382,14 +392,15 @@ PLATFORMIO_BUILD_FLAGS="-DDEBUG_TIME_OFFSET=691200" pio run -t upload --upload-p
 
 Reflash a normal build when finished.
 
-### Regenerating screenshots
+### Regenerating screenshots and GIFs
 
-A firmware built with `-DDEBUG_CONSOLE` exposes a small serial console (`now <epoch>`, `view <n>`, `detail <kind> <idx>`, `freeze <ms>`, `snap`, and others) which `tools/screenshots.py` uses to capture the framebuffer as PNG files.
+A firmware built with `-DDEBUG_CONSOLE` exposes a small serial console (`now <epoch>`, `view <n>`, `nav <dir>`, `detail <kind> <idx>`, `freeze <ms>`, `snap`, and others). `tools/screenshots.py` uses it to capture PNG screenshots and `tools/record_gifs.py` to record animations: the animation clock is frozen and advanced frame by frame, so the GIFs are smooth and deterministic even though each frame travels over USB serial.
 
 ```bash
 PLATFORMIO_BUILD_FLAGS="-DDEBUG_CONSOLE" pio run -t upload --upload-port /dev/cu.usbmodemXXXX
 python3 -m venv /tmp/venv && /tmp/venv/bin/pip install pyserial pillow
 /tmp/venv/bin/python tools/screenshots.py /dev/cu.usbmodemXXXX     # writes docs/screens/*.png
+/tmp/venv/bin/python tools/record_gifs.py /dev/cu.usbmodemXXXX      # writes docs/gifs/*.gif (optionally pass names, e.g. boot views)
 pio run -t upload --upload-port /dev/cu.usbmodemXXXX                # reflash a normal build
 ```
 
@@ -449,9 +460,11 @@ Screenshots make layout regressions (overlapping text, clipped rows) easy to spo
 │   ├── validate_profiles.py       Profile data validator
 │   ├── gen_circuits.py            GeoJSON to src/circuits.h
 │   ├── gen_logo.py, f1.svg        SVG to src/assets_logo.h
-│   └── screenshots.py             Board to docs/screens/*.png (requires a DEBUG_CONSOLE build)
+│   ├── screenshots.py             Board to docs/screens/*.png (requires a DEBUG_CONSOLE build)
+│   ├── record_gifs.py             Board to docs/gifs/*.gif (requires a DEBUG_CONSOLE build)
+│   └── boardcap.py                Serial helpers shared by the two capture tools
 ├── prompts/refresh-profiles.md    Agent prompt for profile refreshes
-├── docs/screens/                  README screenshots captured from the board
+├── docs/screens/, docs/gifs/      README screenshots and animations captured from the board
 └── .github/workflows/update-f1-data.yml
 ```
 

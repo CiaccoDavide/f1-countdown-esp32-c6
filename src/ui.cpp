@@ -14,7 +14,8 @@ static Arduino_Canvas *cv;
 static uint16_t *fb;
 
 static uint32_t t0;                 // boot time
-static uint32_t dbgFreezeMs = 0;    // debug: >0 freezes animation time (screenshots)
+static uint32_t dbgFreezeMs = 0;    // debug: >0 freezes animation time (screenshots / GIFs)
+static inline uint32_t nowMs() { return dbgFreezeMs ? dbgFreezeMs : millis(); }
 static uint32_t transStart = 0;     // when RUN transition started
 enum Phase { P_BOOT, P_CONNECT, P_TRANS, P_RUN };
 static Phase phase = P_BOOT;
@@ -363,14 +364,14 @@ void ui_nav(int dir) {
   int v = view;
   do { v = (v + dir + V_COUNT) % V_COUNT; } while (!viewAllowed(v));
   view = v;
-  viewDir = dir; viewT0 = millis();
+  viewDir = dir; viewT0 = nowMs();
   lists[0].init = lists[1].init = lists[2].init = false;
 }
 void ui_scroll(int dir) {
   ListState *l = view == V_CALENDAR ? &lists[0] : view == V_DRIVERS ? &lists[1] : (view == V_TEAMS && seasonOver) ? &lists[2] : nullptr;
   if (!l) return;
   l->off += dir * 72; if (l->off < 0) l->off = 0;
-  l->holdUntil = millis() + 10000;
+  l->holdUntil = nowMs() + 10000;
 }
 
 static const Race *nextRace(const UiModel &m, int *idx = nullptr) {
@@ -839,13 +840,13 @@ static void screenDetail(const UiModel &m, uint32_t ms) {
 }
 
 bool ui_detailOpen() { return detailKind != 0; }
-void ui_detailClose() { detailKind = 0; viewDir = -1; viewT0 = millis(); }
+void ui_detailClose() { detailKind = 0; viewDir = -1; viewT0 = nowMs(); }
 void ui_detailMove(int dir) {
   if (!curData) return;
   int n = detailKind == 1 ? curData->nDrivers : curData->nTeams;
   if (n <= 0) return;
   detailIdx = (detailIdx + dir + n) % n;
-  viewDir = dir; viewT0 = millis();
+  viewDir = dir; viewT0 = nowMs();
 }
 bool ui_openDetailAt(int x, int y) {
   if (!curData || y < WIN_TOP || y >= 152) return false;
@@ -855,7 +856,7 @@ bool ui_openDetailAt(int x, int y) {
       if (cy < PODIUM_HDR) i = x < 107 ? 1 : (x < 213 ? 0 : 2);
       else i = 3 + (cy - PODIUM_HDR) / DRV_ROW;
     } else i = cy / DRV_ROW;
-    if (i >= 0 && i < curData->nDrivers) { detailKind = 1; detailIdx = i; viewDir = 1; viewT0 = millis(); return true; }
+    if (i >= 0 && i < curData->nDrivers) { detailKind = 1; detailIdx = i; viewDir = 1; viewT0 = nowMs(); return true; }
   } else if (view == V_TEAMS && curData->nTeams && y >= TEAM_Y0) {
     int i;
     if (seasonOver && curData->nTeams >= 3) {
@@ -863,7 +864,7 @@ bool ui_openDetailAt(int x, int y) {
       i = cy < PODIUM_HDR ? (x < 107 ? 1 : (x < 213 ? 0 : 2)) : 3 + (cy - PODIUM_HDR - 4) / TEAM_ROW;
       if (i < 3 && cy >= PODIUM_HDR) i = 3;
     } else i = (y - TEAM_Y0) / TEAM_ROW;
-    if (i < curData->nTeams) { detailKind = 2; detailIdx = i; viewDir = 1; viewT0 = millis(); return true; }
+    if (i < curData->nTeams) { detailKind = 2; detailIdx = i; viewDir = 1; viewT0 = nowMs(); return true; }
   }
   return false;
 }
@@ -954,11 +955,11 @@ void ui_begin() {
   fb = cv->getFramebuffer();
   cv->fillScreen(C_BG0);
   cv->flush();
-  t0 = millis();
+  t0 = nowMs();
 }
 
 void ui_frame(const UiModel &m) {
-  uint32_t ms = dbgFreezeMs ? dbgFreezeMs : millis();
+  uint32_t ms = nowMs();
   curData = m.data; curProf = m.prof;
   seasonOver = m.data && m.data->nRaces > 0 && !nextRace(m);
   {
@@ -1020,7 +1021,7 @@ void ui_frame(const UiModel &m) {
 // ---- debug hooks used by tools/screenshots.py (build with -DDEBUG_CONSOLE) ----
 void ui_debugFreeze(uint32_t ms) { dbgFreezeMs = ms; }
 void ui_debugView(int v) { view = v; viewT0 = 0; }
-void ui_debugPhase(int ph, uint32_t t) { phase = (Phase)ph; t0 = (dbgFreezeMs ? dbgFreezeMs : millis()) - t; }
+void ui_debugPhase(int ph, uint32_t t) { phase = (Phase)ph; t0 = nowMs() - t; }
 void ui_debugDetail(int kind, int idx) { detailKind = kind; detailIdx = idx; viewT0 = 0; }
 void ui_debugSnap() {
   Serial.printf("SNAP %d %d\n", W, H);

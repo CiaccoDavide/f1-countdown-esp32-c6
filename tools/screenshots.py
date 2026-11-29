@@ -7,55 +7,19 @@
 
 The debug console (src/main.cpp) can freeze animation time, fake the current date, jump to a view and dump
 the framebuffer. Reflash a normal build afterwards (without the flag)."""
-import calendar, os, sys, time
-import serial
+import os, sys, time
 from PIL import Image, ImageDraw
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from boardcap import Board, ep
 
 PORT = sys.argv[1]
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "screens")
 os.makedirs(OUT, exist_ok=True)
-ser = serial.Serial(PORT, 115200, timeout=0.2)
+board = Board(PORT)
+send = board.send
 
-def ep(s):  # "2026-12-03T10:14:07Z" -> epoch
-    return calendar.timegm(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ"))
-
-def send(cmd, wait=0.0, timeout=5):
-    ser.reset_input_buffer()
-    ser.write((cmd + "\n").encode())
-    end = time.time() + timeout
-    while time.time() < end:
-        if ser.readline().strip() == b"OK": break
-    time.sleep(wait)
-
-def snap(name, tries=4):
-    for i in range(tries):
-        try:
-            return _snap(name)
-        except AssertionError as e:
-            print('retry', e)
-            time.sleep(1)
-    raise SystemExit('snapshot failed: ' + name)
-
-def _snap(name):
-    ser.reset_input_buffer()
-    ser.write(b"snap\n")
-    w = h = None; rows = []
-    end = time.time() + 60
-    while time.time() < end:
-        line = ser.readline().decode(errors="ignore").strip()
-        if line.startswith("SNAP-END"): break
-        if line.startswith("SNAP "): _, w, h = line.split(); w, h = int(w), int(h); continue
-        if w and len(line) == w * 4 and all(c in "0123456789ABCDEF" for c in line): rows.append(line)
-    assert w and len(rows) == h, f"{name}: got {len(rows)} rows"
-    img = Image.new("RGB", (w, h))
-    px = img.load()
-    for y, row in enumerate(rows):
-        for x in range(w):
-            v = int(row[x * 4:x * 4 + 4], 16)
-            # firmware builds colours as BGR for this panel: high 5 bits = blue, low 5 bits = red
-            b = (v >> 11) & 31; g = (v >> 5) & 63; r = v & 31
-            px[x, y] = ((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2))
-    img = img.resize((w * 3, h * 3), Image.NEAREST)
+def snap(name):
+    img = board.grab().resize((320 * 3, 172 * 3), Image.NEAREST)
     framed = Image.new("RGB", (img.width + 32, img.height + 32), (24, 24, 28))
     framed.paste(img, (16, 16))
     mask = Image.new("L", framed.size, 0)
