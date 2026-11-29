@@ -338,7 +338,7 @@ static uint32_t viewT0 = 0;
 static int viewDir = 1;
 
 struct ListState { float off = 0; uint32_t holdUntil = 0; bool init = false; };
-static ListState lists[2];   // 0 = calendar, 1 = drivers
+static ListState lists[3];   // 0 = calendar, 1 = drivers, 2 = constructors (season-over podium layout)
 
 static const int WIN_TOP = 34, WIN_BOT = 156;
 static const int DRV_ROW = 22, TEAM_ROW = 11, TEAM_Y0 = 33;
@@ -361,10 +361,10 @@ void ui_nav(int dir) {
   do { v = (v + dir + V_COUNT) % V_COUNT; } while (!viewAllowed(v));
   view = v;
   viewDir = dir; viewT0 = millis();
-  lists[0].init = lists[1].init = false;
+  lists[0].init = lists[1].init = lists[2].init = false;
 }
 void ui_scroll(int dir) {
-  ListState *l = view == V_CALENDAR ? &lists[0] : view == V_DRIVERS ? &lists[1] : nullptr;
+  ListState *l = view == V_CALENDAR ? &lists[0] : view == V_DRIVERS ? &lists[1] : (view == V_TEAMS && seasonOver) ? &lists[2] : nullptr;
   if (!l) return;
   l->off += dir * 72; if (l->off < 0) l->off = 0;
   l->holdUntil = millis() + 10000;
@@ -681,25 +681,51 @@ static void viewDrivers(const UiModel &m, uint32_t ms) {
   topBar(m, ms, t);
 }
 
+static const char *teamCode(const char *id) {
+  static const struct { const char *id, *code; } T[] = {
+    {"mercedes", "MER"}, {"ferrari", "FER"}, {"red_bull", "RBR"}, {"mclaren", "MCL"}, {"rb", "RB"},
+    {"alpine", "ALP"}, {"haas", "HAA"}, {"audi", "AUD"}, {"williams", "WIL"}, {"aston_martin", "AMR"}, {"cadillac", "CAD"}};
+  for (auto &t : T) if (!strcmp(t.id, id)) return t.code;
+  return "---";
+}
+
+static void teamRow(const UiModel &m, int i, int y, int mx) {
+  const Team &t = m.data->teams[i];
+  char b[24]; snprintf(b, sizeof(b), "%d", t.pos);
+  text(i < 9 ? 14 : 8, y + 1, b, 1, i < 3 ? C_RED : C_GREY);
+  strlcpy(b, t.name, 13); upper(b);
+  text(28, y + 1, b, 1, (seasonOver && i == 0) ? C_RED : C_WHITE);
+  int bw = (int)(150.0f * t.pts / mx);
+  cv->fillRect(108, y + 1, 152, 7, C_DIM);
+  if (bw > 0) cv->fillRect(108, y + 1, bw, 7, teamColor(t.id));
+  snprintf(b, sizeof(b), "%d", t.pts);
+  text(W - 8 - strlen(b) * 6, y + 1, b, 1, C_WHITE);
+}
+
 static void viewTeams(const UiModel &m, uint32_t ms) {
   char tt[20]; standingsTitle(tt, sizeof(tt), m, "CONSTRUCTORS", "TEAMS");
   topBar(m, ms, tt);
   if (!m.data || !m.data->nTeams) { noData(m, ms, "CONSTRUCTORS"); return; }
-  const int rowH = TEAM_ROW, y0 = TEAM_Y0;
+  const int rowH = TEAM_ROW;
   int mx = max(1, (int)m.data->teams[0].pts);
-  for (int i = 0; i < m.data->nTeams; i++) {
-    int y = y0 + i * rowH;
-    const Team &t = m.data->teams[i];
-    char b[24]; snprintf(b, sizeof(b), "%d", t.pos);
-    text(i < 9 ? 14 : 8, y + 1, b, 1, i < 3 ? C_RED : C_GREY);
-    strlcpy(b, t.name, 13); upper(b);
-    text(28, y + 1, b, 1, (seasonOver && i == 0) ? C_RED : C_WHITE);
-    int bw = (int)(150.0f * t.pts / mx);
-    cv->fillRect(108, y + 1, 152, 7, C_DIM);
-    if (bw > 0) cv->fillRect(108, y + 1, bw, 7, teamColor(t.id));
-    snprintf(b, sizeof(b), "%d", t.pts);
-    text(W - 8 - strlen(b) * 6, y + 1, b, 1, C_WHITE);
+  if (!(seasonOver && m.data->nTeams >= 3)) {
+    for (int i = 0; i < m.data->nTeams; i++) teamRow(m, i, TEAM_Y0 + i * rowH, mx);
+    return;
   }
+  // season over: champion podium header, remaining teams scroll below it
+  const int win = WIN_BOT - WIN_TOP;
+  float off = listOffset(lists[2], PODIUM_HDR + (m.data->nTeams - 3) * rowH, win, 0, ms);
+  const char *code[3], *name[3], *team[3]; int pts[3];
+  for (int i = 0; i < 3; i++) { const Team &t = m.data->teams[i]; code[i] = teamCode(t.id); name[i] = t.name; team[i] = t.id; pts[i] = t.pts; }
+  drawPodium(code, name, team, pts, 160, WIN_TOP + PODIUM_HDR - 4 - (int)off, true, "CHAMPION");
+  for (int i = 3; i < m.data->nTeams; i++) {
+    int y = WIN_TOP + PODIUM_HDR + 4 + (i - 3) * rowH - (int)off;
+    if (y + rowH < WIN_TOP || y > WIN_BOT) continue;
+    teamRow(m, i, y, mx);
+  }
+  fadeEdges();
+  paintBg(0, WIN_TOP); paintBg(WIN_BOT, H);
+  topBar(m, ms, tt);
 }
 
 // ---------- detail panels ----------
@@ -824,7 +850,12 @@ bool ui_openDetailAt(int x, int y) {
     } else i = cy / DRV_ROW;
     if (i >= 0 && i < curData->nDrivers) { detailKind = 1; detailIdx = i; viewDir = 1; viewT0 = millis(); return true; }
   } else if (view == V_TEAMS && curData->nTeams && y >= TEAM_Y0) {
-    int i = (y - TEAM_Y0) / TEAM_ROW;
+    int i;
+    if (seasonOver && curData->nTeams >= 3) {
+      int cy = (int)(y - WIN_TOP + lists[2].off);
+      i = cy < PODIUM_HDR ? (x < 107 ? 1 : (x < 213 ? 0 : 2)) : 3 + (cy - PODIUM_HDR - 4) / TEAM_ROW;
+      if (i < 3 && cy >= PODIUM_HDR) i = 3;
+    } else i = (y - TEAM_Y0) / TEAM_ROW;
     if (i < curData->nTeams) { detailKind = 2; detailIdx = i; viewDir = 1; viewT0 = millis(); return true; }
   }
   return false;

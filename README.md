@@ -55,7 +55,7 @@
 - 🔴 **Drivers' & constructors' standings** – team colours, gaps to the leader, points bars.
 - 🔴 **Detail panels** – tap a row for age, height, nationality, titles, wins, podiums, poles (drivers) or base, principal, power unit, titles, chassis (teams).
 - 🔴 **News** – polls the official F1 RSS feed; a pulsing red dot says *"3 NEWS, TAP TO READ"*, the reader crawls title + description Star-Wars style. Read state survives reboots.
-- 🔴 **Podium panels** – from the end of qualifying until lights-out the default screen is the **qualifying top 3** (with the race countdown still visible); for the day after a race it is the **race podium**. After the final race the drivers' standings open with a champion podium.
+- 🔴 **Podium panels** – from the end of qualifying until lights-out the default screen is the **qualifying top 3** (with the race countdown still visible); for the day after a race it is the **race podium**. After the final race both standings open with a champion podium.
 - 🔴 **Season-end mode** – after the final race only the standings stay (with a `CHAMPION` tag) until the next calendar is published, then everything returns by itself.
 - 🟢 **Self-updating data** – a GitHub Action rebuilds the calendar and standings every 30 minutes; profile data is refreshed with a saved AI-agent prompt.
 
