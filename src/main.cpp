@@ -2,73 +2,38 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include <ArduinoJson.h>
-#include <Arduino_GFX_Library.h>
 #include <time.h>
-#include <vector>
-#include <algorithm>
 #include "config.h"
+#include "f1data.h"
+#include "ui.h"
+#include "touch.h"
+#include "news.h"
 
-// Landscape 320x172
-Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCLK, LCD_MOSI, GFX_NOT_DEFINED);
-Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 1 /*rotation*/, false, 172, 320, 34, 0, 34, 0);
+static F1Data shared;                       // written by net task under dataMutex
+static F1Data snapshot;                     // read by UI loop
+static uint32_t sharedVersion = 0, snapVersion = 0;
+static SemaphoreHandle_t dataMutex;
+static volatile NetStage netStage = NET_WIFI;
+static volatile bool netReady = false, netFailing = false, netLastOk = false;
+static volatile time_t lastPollTime = 0;
 
-struct Event { String name; time_t ts; };
-std::vector<Event> events;
-bool lastPollOk = false;
-bool everPolled = false;
-unsigned long lastPoll = 0;
-time_t lastPollTime = 0;
-
-const uint16_t BG = RGB565_BLACK;
-
-// Accepts epoch seconds/ms or ISO-8601 ("2026-12-01T10:00:00Z", optional +HH:MM offset or none = UTC)
-time_t parseTimestamp(JsonVariant v) {
-  if (v.is<long long>()) {
-    long long n = v.as<long long>();
-    return n > 100000000000LL ? n / 1000 : n;
-  }
-  const char *s = v.as<const char *>();
-  if (!s) return 0;
-  int Y, M, D, h = 0, m = 0, sec = 0;
-  if (sscanf(s, "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) < 3 &&
-      sscanf(s, "%d-%d-%d %d:%d:%d", &Y, &M, &D, &h, &m, &sec) < 3) return 0;
-  struct tm t = {};
-  t.tm_year = Y - 1900; t.tm_mon = M - 1; t.tm_mday = D;
-  t.tm_hour = h; t.tm_min = m; t.tm_sec = sec;
-  // timegm equivalent (ignores TZ env)
-  static const int cum[] = {0,31,59,90,120,151,181,212,243,273,304,334};
-  long days = (Y - 1970) * 365L + (Y - 1969) / 4 - (Y - 1901) / 100 + (Y - 1601) / 400 + cum[M - 1] + D - 1;
-  if (M > 2 && ((Y % 4 == 0 && Y % 100 != 0) || Y % 400 == 0)) days++;
-  time_t ts = days * 86400L + h * 3600L + m * 60L + sec;
-  const char *tz = strpbrk(s + 10, "+-Z");
-  if (tz && *tz != 'Z') {
-    int oh = 0, om = 0;
-    if (sscanf(tz + 1, "%d:%d", &oh, &om) >= 1) ts -= (*tz == '+' ? 1 : -1) * (oh * 3600L + om * 60L);
-  }
-  return ts;
-}
-
-bool connectWifi() {
+static bool connectWifi() {
   if (WiFi.status() == WL_CONNECTED) return true;
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   unsigned long t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(250);
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) vTaskDelay(pdMS_TO_TICKS(250));
   return WiFi.status() == WL_CONNECTED;
 }
 
-bool syncTime() {
+static bool syncTime() {
   configTzTime(TZ_INFO, NTP_SERVER);
   unsigned long t0 = millis();
-  while (time(nullptr) < 1700000000 && millis() - t0 < 15000) delay(250);
+  while (time(nullptr) < 1700000000 && millis() - t0 < 15000) vTaskDelay(pdMS_TO_TICKS(250));
   return time(nullptr) >= 1700000000;
 }
 
-bool fetchEvents() {
-  if (!connectWifi()) return false;
-  if (time(nullptr) < 1700000000 && !syncTime()) return false;
-
+static bool fetchData() {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
@@ -78,104 +43,95 @@ bool fetchEvents() {
   Serial.printf("GET -> %d\n", code);
   if (code != 200) { http.end(); return false; }
 
-  JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, http.getStream());
+  static F1Data tmp;
+  bool ok = f1_parse(http.getStream(), tmp);
   http.end();
-  if (err) { Serial.println(err.c_str()); return false; }
-
-  std::vector<Event> fresh;
-  for (JsonVariant e : doc.as<JsonArray>()) {
-    time_t ts = parseTimestamp(e["timestamp"]);
-    if (ts > 0) fresh.push_back({String(e["name"] | "(unnamed)"), ts});
-  }
-  std::sort(fresh.begin(), fresh.end(), [](const Event &a, const Event &b) { return a.ts < b.ts; });
-  events = fresh;
-  Serial.printf("Parsed %u events\n", (unsigned)events.size());
+  if (!ok) return false;
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  shared = tmp;
+  sharedVersion++;
+  xSemaphoreGive(dataMutex);
+  Serial.printf("f1: %u races, %u drivers, %u teams\n", tmp.nRaces, tmp.nDrivers, tmp.nTeams);
   return true;
 }
 
-void poll() {
-  lastPollOk = fetchEvents();
-  everPolled = true;
-  lastPoll = millis();
-  lastPollTime = time(nullptr);
+static bool pollOnce() {
+  netStage = NET_WIFI;
+  if (!connectWifi()) return false;
+  netStage = NET_TIME;
+  if (time(nullptr) < 1700000000 && !syncTime()) return false;
+  netStage = NET_FETCH;
+  bool ok = fetchData();
+  if (ok) lastPollTime = time(nullptr);
+  netStage = NET_DONE;
+  return ok;
 }
 
-const Event *nextEvent(time_t now) {
-  for (auto &e : events) if (e.ts > now) return &e;
-  return nullptr;
-}
-
-String lastName; // to redraw title only when it changes
-
-void draw() {
-  time_t now = time(nullptr);
-  const Event *ev = nextEvent(now);
-
-  if (!ev) {
-    if (lastName != "\x01none") {
-      gfx->fillScreen(BG);
-      gfx->setTextColor(RGB565_WHITE, BG);
-      gfx->setTextSize(3);
-      gfx->setCursor(20, 60);
-      gfx->print(everPolled ? "No upcoming" : "Loading...");
-      if (everPolled) { gfx->setCursor(20, 95); gfx->print("events"); }
-      lastName = "\x01none";
+static void netTask(void *) {
+  uint32_t nextEv = 0, nextNews = 0;
+  for (;;) {
+    if ((int32_t)(millis() - nextEv) >= 0) {
+      bool ok = pollOnce();
+      netLastOk = ok;
+      netFailing = !ok;
+      if (ok) netReady = true;
+      Serial.printf("poll %s, heap %u\n", ok ? "OK" : "FAIL", (unsigned)ESP.getFreeHeap());
+      nextEv = millis() + (ok ? POLL_INTERVAL_MS : (netReady ? 60000 : 10000));
     }
-  } else {
-    if (lastName != ev->name) {
-      gfx->fillScreen(BG);
-      gfx->setTextColor(RGB565_CYAN, BG);
-      gfx->setTextSize(3);
-      gfx->setCursor(8, 10);
-      String n = ev->name;
-      if (n.length() > 17) n = n.substring(0, 16) + "~";
-      gfx->print(n);
-      lastName = ev->name;
+    if (netReady && WiFi.status() == WL_CONNECTED && (int32_t)(millis() - nextNews) >= 0) {
+      bool ok = news_fetch();
+      nextNews = millis() + (ok ? NEWS_POLL_MS : 5 * 60 * 1000UL);
     }
-    long d = ev->ts - now;
-    char buf[24];
-    long days = d / 86400, h = (d % 86400) / 3600, m = (d % 3600) / 60, s = d % 60;
-    gfx->setTextColor(RGB565_WHITE, BG);
-    gfx->setTextSize(4);
-    snprintf(buf, sizeof(buf), "%ld day%s ", days, days == 1 ? "" : "s");
-    gfx->setCursor(8, 50);
-    gfx->print(buf);
-    gfx->setTextSize(5);
-    snprintf(buf, sizeof(buf), "%02ld:%02ld:%02ld", h, m, s);
-    gfx->setCursor(8, 95);
-    gfx->print(buf);
+    vTaskDelay(pdMS_TO_TICKS(1000));
   }
-
-  // footer
-  gfx->setTextSize(1);
-  gfx->setTextColor(lastPollOk ? RGB565_GREEN : RGB565_RED, BG);
-  gfx->setCursor(8, 160);
-  char f[40];
-  struct tm lt;
-  localtime_r(&lastPollTime, &lt);
-  if (lastPollTime) snprintf(f, sizeof(f), "poll %s %02d:%02d   ", lastPollOk ? "OK" : "FAIL", lt.tm_hour, lt.tm_min);
-  else snprintf(f, sizeof(f), "poll pending   ");
-  gfx->print(f);
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(LCD_BL, OUTPUT);
-  digitalWrite(LCD_BL, HIGH);
-  gfx->begin();
-  gfx->fillScreen(BG);
-  gfx->setTextColor(RGB565_WHITE, BG);
-  gfx->setTextSize(2);
-  gfx->setCursor(8, 10);
-  gfx->print("Connecting...");
-  poll();
-  lastName = "";
+  dataMutex = xSemaphoreCreateMutex();
+  news_begin();
+  touch_begin();
+  ui_begin();
+  Serial.printf("heap after UI init: %u (largest %u)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  xTaskCreate(netTask, "net", 12288, nullptr, 1, nullptr);
 }
 
 void loop() {
-  static unsigned long lastDraw = 0;
-  if (millis() - lastPoll >= POLL_INTERVAL_MS) poll();
-  if (millis() - lastDraw >= 1000) { lastDraw = millis(); draw(); }
-  delay(20);
+  TouchEvent te = touch_poll();
+  if (te != TE_NONE && ui_ready()) {
+    if (news_isOpen()) {
+      if (te == TE_TAP) news_closeCurrent();
+    } else switch (te) {
+      case TE_TAP:   if (news_unread() > 0) news_openNewest(); break;
+      case TE_LEFT:  ui_nav(+1); break;
+      case TE_RIGHT: ui_nav(-1); break;
+      case TE_UP:    ui_scroll(+1); break;
+      case TE_DOWN:  ui_scroll(-1); break;
+      default: break;
+    }
+  }
+
+  static uint32_t last = 0;
+  if (millis() - last < 33) { delay(2); return; }
+  last = millis();
+
+  if (sharedVersion != snapVersion) {
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    snapshot = shared;
+    snapVersion = sharedVersion;
+    xSemaphoreGive(dataMutex);
+  }
+
+  UiModel m = {};
+  m.stage = netStage;
+  m.ready = netReady;
+  m.failing = netFailing;
+  m.lastOk = netLastOk;
+  m.lastPollTime = lastPollTime;
+  m.now = time(nullptr);
+  m.data = snapVersion ? &snapshot : nullptr;
+  m.unread = news_unread();
+  m.reader = news_isOpen();
+  if (m.reader) news_current(m.newsTitle, sizeof(m.newsTitle), m.newsDesc, sizeof(m.newsDesc));
+  ui_frame(m);
 }

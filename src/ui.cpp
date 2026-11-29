@@ -1,0 +1,707 @@
+#include "ui.h"
+#include <Arduino_GFX_Library.h>
+#include <math.h>
+#include "config.h"
+#include "theme.h"
+#include "assets_logo.h"
+#include "circuits.h"
+
+static const int W = 320, H = 172;
+
+static Arduino_DataBus *bus;
+static Arduino_GFX *panel;
+static Arduino_Canvas *cv;
+static uint16_t *fb;
+
+static uint32_t t0;                 // boot time
+static uint32_t transStart = 0;     // when RUN transition started
+enum Phase { P_BOOT, P_CONNECT, P_TRANS, P_RUN };
+static Phase phase = P_BOOT;
+
+// ---------- helpers ----------
+static inline uint16_t blend(uint16_t bg, uint16_t fg, uint8_t a) {
+  uint32_t s = a >> 3;
+  uint32_t b = (bg | ((uint32_t)bg << 16)) & 0x07E0F81F;
+  uint32_t f = (fg | ((uint32_t)fg << 16)) & 0x07E0F81F;
+  uint32_t r = (((f - b) * s >> 5) + b) & 0x07E0F81F;
+  return (uint16_t)(r | (r >> 16));
+}
+
+static void blitMask(int x, int y, const uint8_t *mask, int w, int h, uint16_t color, int clipW = 9999, uint8_t amul = 255) {
+  for (int j = 0; j < h; j++) {
+    int py = y + j;
+    if (py < 0 || py >= H) continue;
+    for (int i = 0; i < w && i < clipW; i++) {
+      int px = x + i;
+      if (px < 0 || px >= W) continue;
+      uint8_t a = mask[j * w + i];
+      if (!a) continue;
+      a = (a * amul) >> 8;
+      uint16_t *p = &fb[py * W + px];
+      *p = blend(*p, color, a);
+    }
+  }
+}
+
+static void drawBackground(uint32_t ms) {
+  for (int y = 0; y < H; y++) {
+    uint16_t *row = fb + y * W;
+    for (int x = 0; x < W; x++) row[x] = (((x + y) & 3) == 0) ? C_BG1 : C_BG0;
+  }
+  // faint vertical vignette
+  for (int y = 0; y < 14; y++) {
+    uint8_t a = 90 - y * 6;
+    for (int x = 0; x < W; x++) { uint16_t *p = &fb[y * W + x]; *p = blend(*p, 0, a); }
+  }
+  (void)ms;
+}
+
+static void scanline(uint32_t ms) {
+  int y = (ms / 18) % (H + 40) - 20;
+  for (int k = 0; k < 6; k++) {
+    int yy = y + k;
+    if (yy < 0 || yy >= H) continue;
+    uint8_t a = 26 - k * 4;
+    for (int x = 0; x < W; x++) { uint16_t *p = &fb[yy * W + x]; *p = blend(*p, C_WHITE, a); }
+  }
+}
+
+static void text(int x, int y, const char *s, int size, uint16_t c) {
+  cv->setTextSize(size);
+  cv->setTextColor(c);
+  cv->setCursor(x, y);
+  cv->print(s);
+}
+static void textC(int cx, int y, const char *s, int size, uint16_t c) {
+  int w = strlen(s) * 6 * size;
+  text(cx - w / 2, y, s, size, c);
+}
+
+static void checker(uint32_t ms, int y, int h = 8) {
+  int off = (ms / 60) % 16;
+  for (int j = 0; j < h; j += 4)
+    for (int x = -16; x < W; x += 4) {
+      int cx = x + off;
+      bool on = (((cx / 4) + (j / 4)) & 1);
+      if (cx < 0 || cx + 4 > W) continue;
+      cv->fillRect(cx, y + j, 4, 4, on ? C_DIM : C_BG0);
+    }
+}
+
+// ---------- start lights ----------
+static void light(int cx, int cy, int r, bool lit, bool strong = true) {
+  cv->fillCircle(cx, cy, r + 2, RGB(4, 4, 6));
+  cv->drawCircle(cx, cy, r + 2, C_DIM);
+  if (lit) {
+    cv->fillCircle(cx, cy, r + 4, C_RED_DIM);
+    cv->fillCircle(cx, cy, r, strong ? C_RED : C_RED_MID);
+    cv->fillCircle(cx - r / 3, cy - r / 3, r / 3, RGB(255, 140, 140));
+  } else {
+    cv->fillCircle(cx, cy, r, RGB(22, 6, 8));
+    cv->drawCircle(cx, cy, r, RGB(40, 12, 14));
+  }
+}
+
+static void gantry(int x, int y, int w, int h, int lit, bool flash, uint32_t ms) {
+  cv->fillRoundRect(x, y, w, h, 8, RGB(12, 12, 16));
+  cv->drawRoundRect(x, y, w, h, 8, C_DIM);
+  int r = 9;
+  int step = w / 5;
+  bool on = !flash || ((ms / 250) & 1);
+  for (int i = 0; i < 5; i++) light(x + step / 2 + i * step, y + h / 2, r, i < lit && on);
+}
+
+// ---------- seven-segment (slanted) ----------
+static const uint8_t SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+struct DigitStyle { int w, h, t, pitch; float shear; };
+static const DigitStyle DS_BIG = {15, 46, 4, 19, 0.18f};
+
+static void segQuad(const DigitStyle &st, float x0, float y0, float x1, float y1, int ox, int oy, uint16_t c) {
+  auto sx = [&](float x, float y) { return (int)(ox + x + (st.h - y) * st.shear); };
+  int ax = sx(x0, y0), bx = sx(x1, y0), cx = sx(x1, y1), dx = sx(x0, y1);
+  int ay = oy + (int)y0, by = oy + (int)y1;
+  cv->fillTriangle(ax, ay, bx, ay, cx, by, c);
+  cv->fillTriangle(ax, ay, cx, by, dx, by, c);
+}
+
+static void digit(const DigitStyle &st, int ox, int oy, int d, uint16_t on) {
+  const float w = st.w, h = st.h, t = st.t, m = h / 2;
+  struct S { float x0, y0, x1, y1; } s[7] = {
+    {2, 0, w - 2, t}, {w - t, 2, w, m - 1}, {w - t, m + 1, w, h - 2}, {2, h - t, w - 2, h},
+    {0, m + 1, t, h - 2}, {0, 2, t, m - 1}, {2, m - t / 2, w - 2, m + t / 2}};
+  uint8_t mask = SEG[d % 10];
+  for (int i = 0; i < 7; i++)
+    segQuad(st, s[i].x0, s[i].y0, s[i].x1, s[i].y1, ox, oy, (mask & (1 << i)) ? on : C_GHOST);
+}
+
+static void group(const DigitStyle &st, int ox, int oy, int v, uint16_t col, const char *label) {
+  digit(st, ox, oy, (v / 10) % 10, col);
+  digit(st, ox + st.pitch, oy, v % 10, col);
+  text(ox + 2, oy + st.h + 6, label, 1, C_GREY);
+}
+
+static void sep(int x, int y, int h, uint32_t ms) {
+  uint16_t c = ((ms / 500) & 1) ? C_RED : C_RED_MID;
+  cv->fillRect(x + 4, y + h / 3 - 1, 3, 3, c);
+  cv->fillRect(x + 1, y + 2 * h / 3 - 1, 3, 3, c);
+}
+
+// ---------- circuit ----------
+static const Circuit *findCircuit(const char *id) {
+  for (int i = 0; i < CIRCUIT_COUNT; i++) if (!strcmp(CIRCUITS[i].id, id)) return &CIRCUITS[i];
+  return nullptr;
+}
+
+static void circuitPanel(const Circuit *c, int px, int py, int pw, int ph, uint32_t ms) {
+  // brackets
+  uint16_t b = C_GREY;
+  int L = 9;
+  cv->drawFastHLine(px, py, L, b); cv->drawFastVLine(px, py, L, b);
+  cv->drawFastHLine(px + pw - L, py, L, b); cv->drawFastVLine(px + pw - 1, py, L, b);
+  cv->drawFastHLine(px, py + ph - 1, L, b); cv->drawFastVLine(px, py + ph - L, L, b);
+  cv->drawFastHLine(px + pw - L, py + ph - 1, L, b); cv->drawFastVLine(px + pw - 1, py + ph - L, L, b);
+
+  const int S = 78;
+  int ox = px + (pw - S) / 2, oy = py + 10;
+  if (!c) {
+    textC(px + pw / 2, py + 40, "NO TRACK", 1, C_GREY);
+    textC(px + pw / 2, py + 52, "DATA", 1, C_GREY);
+    return;
+  }
+  int n = c->n;
+  uint8_t maxx = 0, maxy = 0;
+  for (int i = 0; i < n; i++) { maxx = max(maxx, c->xy[2 * i]); maxy = max(maxy, c->xy[2 * i + 1]); }
+  int ax = ox + (S - maxx * S / 255) / 2, ay = oy + (S - maxy * S / 255) / 2;
+  auto X = [&](int i) { return ax + c->xy[2 * i] * S / 255; };
+  auto Y = [&](int i) { return ay + c->xy[2 * i + 1] * S / 255; };
+
+  // glow + line
+  for (int i = 0; i + 1 < n; i++) {
+    int x0 = X(i), y0 = Y(i), x1 = X(i + 1), y1 = Y(i + 1);
+    cv->drawLine(x0 + 1, y0, x1 + 1, y1, C_RED_DIM);
+    cv->drawLine(x0, y0 + 1, x1, y1 + 1, C_RED_DIM);
+    cv->drawLine(x0 - 1, y0, x1 - 1, y1, C_RED_DIM);
+    cv->drawLine(x0, y0 - 1, x1, y1 - 1, C_RED_DIM);
+  }
+  for (int i = 0; i + 1 < n; i++) cv->drawLine(X(i), Y(i), X(i + 1), Y(i + 1), C_RED);
+
+  // start/finish marker
+  cv->fillRect(X(0) - 2, Y(0) - 2, 4, 4, C_WHITE);
+
+  // car with trail along path (by arclength)
+  float segLen[64]; float total = 0;
+  for (int i = 0; i + 1 < n; i++) { segLen[i] = hypotf(X(i + 1) - X(i), Y(i + 1) - Y(i)); total += segLen[i]; }
+  if (total > 1) {
+    float d = fmodf(ms / 7000.0f, 1.0f) * total;
+    for (int k = 7; k >= 0; k--) {
+      float dd = d - k * 3.0f; if (dd < 0) dd += total;
+      float acc = 0; int i = 0;
+      while (i + 1 < n - 1 && acc + segLen[i] < dd) { acc += segLen[i]; i++; }
+      float f = segLen[i] > 0 ? (dd - acc) / segLen[i] : 0;
+      int cx = X(i) + (int)((X(i + 1) - X(i)) * f), cy = Y(i) + (int)((Y(i + 1) - Y(i)) * f);
+      if (k == 0) { cv->fillCircle(cx, cy, 3, C_RED_MID); cv->fillCircle(cx, cy, 2, C_WHITE); }
+      else cv->fillRect(cx - 1, cy - 1, 2, 2, blend(C_RED, C_WHITE, 255 - k * 30));
+    }
+  }
+  textC(px + pw / 2, py + ph - 14, c->name, 1, C_GREY);
+}
+
+// ---------- screens ----------
+static void topBar(const UiModel &m, uint32_t ms, const char *title) {
+  blitMask(8, 7, LOGO_SMALL, LOGO_SMALL_W, LOGO_SMALL_H, C_RED);
+  char t[20]; strncpy(t, title, 15); t[15] = 0;
+  for (char *p = t; *p; p++) *p = toupper(*p);
+  text(72, 6, t, 2, C_WHITE);
+  bool off = !m.lastOk;
+  const char *st = off ? "OFFLINE" : "LIVE";
+  uint16_t sc = off ? C_RED : C_GREEN;
+  int w = strlen(st) * 6;
+  cv->fillCircle(W - 10, 13, 3, ((ms / 600) & 1) || off ? sc : blend(sc, C_BG0, 140));
+  text(W - 18 - w, 9, st, 1, sc);
+  // accent line with angled cap and moving highlight
+  cv->fillRect(0, 26, W - 40, 2, C_RED);
+  cv->fillTriangle(W - 40, 26, W - 40, 28, W - 28, 26, C_RED);
+  int hx = (ms / 5) % (W + 40) - 20;
+  for (int i = 0; i < 20; i++) {
+    int x = hx + i; if (x < 0 || x >= W - 40) continue;
+    uint16_t *p = &fb[26 * W + x]; *p = blend(*p, C_WHITE, i * 12);
+    p = &fb[27 * W + x]; *p = blend(*p, C_WHITE, i * 12);
+  }
+}
+
+static void badge(const UiModel &m, uint32_t ms) {
+  if (m.unread <= 0) return;
+  uint8_t a = 120 + (uint8_t)(135 * (0.5f + 0.5f * sinf(ms / 250.0f)));
+  cv->fillCircle(13, 163, 5, blend(C_BG0, C_RED, a / 2));
+  cv->fillCircle(13, 163, 3, blend(C_BG0, C_RED, a));
+  char b[40]; snprintf(b, sizeof(b), "%d NEWS, TAP TO READ", m.unread);
+  if (m.unread == 1) snprintf(b, sizeof(b), "1 NEWS, TAP TO READ");
+  text(24, 159, b, 1, C_WHITE);
+}
+
+// ---------- news reader (vertical "crawl") ----------
+static uint32_t readerStart = 0;
+static bool readerWasOpen = false;
+static const int RD_TOP = 30, RD_BOT = 150;          // scroll window between header and footer
+static const int T_LH = 28, D_LH = 12;               // title / description line heights
+static char tBuf[96], dBuf[420];
+static const char *tLine[8], *dLine[20];
+static int tLen[8], dLen[20], tN = 0, dN = 0;
+static int contentH = 0;
+
+static int wrapText(const char *src, char *buf, size_t bn, int cols, const char **lines, int *lens, int maxLines) {
+  strlcpy(buf, src, bn);
+  int n = 0;
+  const char *p = buf;
+  while (*p && n < maxLines) {
+    while (*p == ' ') p++;
+    if (!*p) break;
+    int len = 0, lastSp = -1;
+    while (p[len] && len < cols) { if (p[len] == ' ') lastSp = len; len++; }
+    if (p[len] && lastSp > 0) len = lastSp;
+    lines[n] = p; lens[n] = len; n++;
+    p += len;
+  }
+  return n;
+}
+
+static void drawLineN(int x, int y, const char *s, int n, int size, uint16_t c) {
+  char tmp[64]; n = min(n, 63);
+  memcpy(tmp, s, n); tmp[n] = 0;
+  text(x, y, tmp, size, c);
+}
+
+static void screenReader(const UiModel &m, uint32_t ms) {
+  if (!readerWasOpen) {
+    readerStart = ms; readerWasOpen = true;
+    tN = wrapText(m.newsTitle, tBuf, sizeof(tBuf), 16, tLine, tLen, 8);   // size 3 -> 16 cols
+    dN = wrapText(m.newsDesc, dBuf, sizeof(dBuf), 51, dLine, dLen, 20);   // size 1 -> 51 cols
+    contentH = tN * T_LH + 16 + dN * D_LH;
+  }
+  const int win = RD_BOT - RD_TOP;
+  uint32_t t = ms - readerStart;
+
+  // offset of content relative to window top: starts below the window, slides in, lingers, then crawls up
+  const uint32_t ENTRY = 900, LINGER = 3500, PAUSE_END = 3000;
+  const int SPEED = 16;                                // px per second
+  int maxScroll = max(0, contentH - win);
+  uint32_t scrollMs = maxScroll * 1000u / SPEED;
+  uint32_t cycle = ENTRY + LINGER + scrollMs + PAUSE_END;
+  uint32_t c = t % cycle;
+  int off;                                             // content y = RD_TOP - off
+  if (c < ENTRY) { float p = c / (float)ENTRY; p = 1 - (1 - p) * (1 - p); off = (int)(-win * (1 - p)); }
+  else if (c < ENTRY + LINGER) off = 0;
+  else if (c < ENTRY + LINGER + scrollMs) off = (c - ENTRY - LINGER) * SPEED / 1000;
+  else off = maxScroll;
+
+  int y = RD_TOP - off;
+  for (int i = 0; i < tN; i++, y += T_LH) {
+    if (y + T_LH < RD_TOP || y > RD_BOT) continue;
+    drawLineN(8, y + 2, tLine[i], tLen[i], 3, C_WHITE);
+  }
+  y += 4;
+  cv->fillRect(8, y, 36, 2, C_RED);
+  y += 12;
+  for (int i = 0; i < dN; i++, y += D_LH) {
+    if (y + D_LH < RD_TOP || y > RD_BOT) continue;
+    drawLineN(8, y, dLine[i], dLen[i], 1, RGB(205, 208, 216));
+  }
+
+  // fade the text into the header/footer edges (crawl effect)
+  for (int k = 0; k < 14; k++) {
+    uint8_t a = 255 - k * 18;
+    int yt = RD_TOP + k, yb = RD_BOT - 1 - k;
+    for (int x = 0; x < W; x++) {
+      uint16_t *p = &fb[yt * W + x]; *p = blend(*p, C_BG0, a);
+      p = &fb[yb * W + x]; *p = blend(*p, C_BG0, a);
+    }
+  }
+
+  // header + footer (opaque) so text never overlaps them
+  cv->fillRect(0, 0, W, RD_TOP, C_BG0);
+  blitMask(8, 7, LOGO_SMALL, LOGO_SMALL_W, LOGO_SMALL_H, C_RED);
+  text(72, 6, "NEWS", 2, C_WHITE);
+  char cnt[24]; snprintf(cnt, sizeof(cnt), "%d UNREAD", m.unread);
+  text(W - 8 - strlen(cnt) * 6, 9, cnt, 1, C_RED);
+  cv->fillRect(0, 26, W - 40, 2, C_RED);
+  cv->fillTriangle(W - 40, 26, W - 40, 28, W - 28, 26, C_RED);
+  cv->fillRect(0, RD_BOT, W, H - RD_BOT, C_BG0);
+  cv->drawFastHLine(8, RD_BOT, W - 16, C_DIM);
+  if ((ms / 600) & 1) textC(W / 2, 156, "TAP TO CLOSE", 1, C_RED);
+  checker(ms, H - 4, 4);
+}
+
+// ---------- views ----------
+enum View { V_NEXT, V_SESSIONS, V_CALENDAR, V_DRIVERS, V_TEAMS, V_COUNT };
+static int view = V_NEXT;
+static uint32_t viewT0 = 0;
+static int viewDir = 1;
+
+struct ListState { float off = 0; uint32_t holdUntil = 0; bool init = false; };
+static ListState lists[2];   // 0 = calendar, 1 = drivers
+
+static const int WIN_TOP = 34, WIN_BOT = 156;
+
+void ui_nav(int dir) {
+  view = (view + dir + V_COUNT) % V_COUNT;
+  viewDir = dir; viewT0 = millis();
+  lists[0].init = lists[1].init = false;
+}
+void ui_scroll(int dir) {
+  ListState *l = view == V_CALENDAR ? &lists[0] : view == V_DRIVERS ? &lists[1] : nullptr;
+  if (!l) return;
+  l->off += dir * 72; if (l->off < 0) l->off = 0;
+  l->holdUntil = millis() + 10000;
+}
+
+static const Race *nextRace(const UiModel &m, int *idx = nullptr) {
+  if (!m.data) return nullptr;
+  for (int i = 0; i < m.data->nRaces; i++)
+    if (m.data->races[i].t[S_RACE] + 3 * 3600 > m.now) { if (idx) *idx = i; return &m.data->races[i]; }
+  return nullptr;
+}
+
+static void upper(char *s) { for (; *s; s++) *s = toupper(*s); }
+
+static void dots(uint32_t ms) {
+  for (int i = 0; i < V_COUNT; i++) {
+    int x = W - 12 - (V_COUNT - 1 - i) * 10;
+    if (i == view) cv->fillCircle(x, 163, 3, C_RED); else cv->fillCircle(x, 163, 2, C_DIM);
+  }
+  (void)ms;
+}
+
+// Auto-scrolling list helper: returns current pixel offset
+static float listOffset(ListState &l, int total, int win, float startOff, uint32_t ms) {
+  static uint32_t lastMs = 0;
+  float dt = lastMs ? (ms - lastMs) / 1000.0f : 0; if (dt > 0.2f) dt = 0.033f; lastMs = ms;
+  float maxOff = max(0, total - win);
+  if (!l.init) { l.init = true; l.off = min(startOff, maxOff); l.holdUntil = ms + 2500; }
+  if (ms >= l.holdUntil) {
+    l.off += 16 * dt;
+    if (l.off >= maxOff) { l.off = maxOff; l.holdUntil = ms + 3500; if (maxOff > 0) { l.init = false; } }
+  }
+  if (l.off > maxOff) l.off = maxOff;
+  return l.off;
+}
+
+static void fadeEdges() {
+  for (int k = 0; k < 10; k++) {
+    uint8_t a = 255 - k * 25;
+    int yt = WIN_TOP + k, yb = WIN_BOT - 1 - k;
+    for (int x = 0; x < W; x++) {
+      uint16_t *p = &fb[yt * W + x]; *p = blend(*p, C_BG0, a);
+      p = &fb[yb * W + x]; *p = blend(*p, C_BG0, a);
+    }
+  }
+}
+
+static void noData(const UiModel &m, uint32_t ms, const char *title) {
+  topBar(m, ms, title);
+  textC(W / 2, 80, m.data ? "NOTHING TO SHOW" : "NO DATA YET", 2, C_GREY);
+}
+
+// ----- V_NEXT -----
+static void viewNext(const UiModel &m, uint32_t ms) {
+  int ri = 0;
+  const Race *r = nextRace(m, &ri);
+  if (!r) { noData(m, ms, m.data ? "SEASON OVER" : "STANDBY"); return; }
+  char title[32]; strlcpy(title, r->name, sizeof(title)); upper(title);
+  topBar(m, ms, title);
+  circuitPanel(findCircuit(r->circuit), 214, 36, 100, 116, ms);
+
+  long d = (long)(r->t[S_RACE] - m.now);
+  const DigitStyle &st = DS_BIG;
+  if (d <= 0) {
+    long el = -d;
+    if (el < 60) {
+      bool f = (ms / 300) & 1;
+      text(8, 46, "LIGHTS", 3, f ? C_WHITE : C_RED);
+      text(8, 76, "OUT", 3, f ? C_RED : C_WHITE);
+      text(110, 84, "AND AWAY WE GO", 1, C_GREY);
+    } else {
+      text(8, 44, "RACE", 3, C_WHITE);
+      text(8, 74, "LIVE", 3, C_RED);
+      char b[24]; snprintf(b, sizeof(b), "+%02ld:%02ld:%02ld", el / 3600, (el % 3600) / 60, el % 60);
+      text(8, 112, b, 2, C_GREY);
+    }
+  } else {
+    long days = d / 86400, h = (d % 86400) / 3600, mi = (d % 3600) / 60, s = d % 60;
+    int oy = 40, x = 8, gw = st.pitch + st.w + 8;
+    group(st, x, oy, days > 99 ? 99 : days, C_WHITE, "DAYS"); x += gw + 8; sep(x - 6, oy, st.h, ms); x += 4;
+    group(st, x, oy, h, C_WHITE, "HRS");  x += gw + 8; sep(x - 6, oy, st.h, ms); x += 4;
+    group(st, x, oy, mi, C_WHITE, "MIN"); x += gw + 8; sep(x - 6, oy, st.h, ms); x += 4;
+    group(st, x, oy, s, C_RED, "SEC");
+
+    // round tag + date
+    char b[40];
+    snprintf(b, sizeof(b), "ROUND %d / %d", r->round, m.data->nRaces);
+    text(8, 108, b, 1, C_RED);
+    struct tm lt; time_t rt = r->t[S_RACE]; localtime_r(&rt, &lt);
+    strftime(b, sizeof(b), "%a %d %b  %H:%M", &lt); upper(b);
+    text(8, 120, b, 2, C_WHITE);
+    // weekend progress bar (first session -> race start)
+    time_t start = r->t[S_FP1] ? r->t[S_FP1] : r->t[S_RACE] - 3 * 86400;
+    float prog = m.now <= start ? 0 : min(1.0f, (m.now - start) / (float)(r->t[S_RACE] - start));
+    cv->drawRect(8, 144, 196, 6, C_DIM);
+    if (prog > 0) cv->fillRect(9, 145, (int)(194 * prog), 4, C_RED);
+    text(8, 134, m.now < start ? "WEEKEND PROGRESS" : "RACE WEEKEND", 1, C_GREY);
+  }
+}
+
+// ----- V_SESSIONS -----
+struct Sess { const char *label; time_t t; int dur; };
+static void fmtCountdown(char *out, size_t n, long d) {
+  if (d >= 86400) snprintf(out, n, "%ldd %02ldh", d / 86400, (d % 86400) / 3600);
+  else if (d >= 3600) snprintf(out, n, "%ldh %02ldm", d / 3600, (d % 3600) / 60);
+  else snprintf(out, n, "%ldm %02lds", d / 60, d % 60);
+}
+
+static void viewSessions(const UiModel &m, uint32_t ms) {
+  const Race *r = nextRace(m);
+  if (!r) { noData(m, ms, "SESSIONS"); return; }
+  char title[32]; snprintf(title, sizeof(title), "%s", r->name); upper(title);
+  topBar(m, ms, title);
+
+  static const char *LBL[S_N] = {"FP1", "FP2", "FP3", "SPRINT Q", "SPRINT", "QUALI", "RACE"};
+  static const int DUR[S_N] = {60, 60, 60, 45, 30, 60, 120};
+  Sess ss[S_N]; int n = 0;
+  for (int i = 0; i < S_N; i++) if (r->t[i]) ss[n++] = {LBL[i], r->t[i], DUR[i] * 60};
+  for (int i = 1; i < n; i++) for (int j = i; j > 0 && ss[j].t < ss[j - 1].t; j--) { Sess t = ss[j]; ss[j] = ss[j - 1]; ss[j - 1] = t; }
+  int nextI = -1;
+  for (int i = 0; i < n; i++) if (ss[i].t + ss[i].dur > m.now) { nextI = i; break; }
+
+  const int rowH = 17, y0 = 36;
+  for (int i = 0; i < n; i++) {
+    int y = y0 + i * rowH;
+    long d = (long)(ss[i].t - m.now);
+    bool done = ss[i].t + ss[i].dur <= m.now, live = !done && d <= 0, nx = i == nextI;
+    if (nx) {
+      cv->fillRect(0, y - 1, W, rowH, C_RED_DIM);
+      cv->fillRect(0, y - 1, 4, rowH, C_RED);
+    }
+    uint16_t c = done ? C_GREY : (nx ? C_WHITE : RGB(190, 194, 202));
+    text(10, y + 1, ss[i].label, 2, done ? RGB(80, 84, 92) : c);
+    struct tm lt; time_t tt = ss[i].t; localtime_r(&tt, &lt);
+    char b[24]; strftime(b, sizeof(b), "%a %H:%M", &lt); upper(b);
+    text(128, y + 5, b, 1, done ? RGB(80, 84, 92) : C_GREY);
+    if (done) { text(W - 8 - 4 * 12, y + 1, "DONE", 2, RGB(70, 74, 82)); }
+    else if (live) { if ((ms / 500) & 1) text(W - 8 - 4 * 12, y + 1, "LIVE", 2, C_GREEN); }
+    else { fmtCountdown(b, sizeof(b), d); text(W - 8 - strlen(b) * 12, y + 1, b, 2, nx ? C_WHITE : C_GREY); }
+  }
+}
+
+// ----- V_CALENDAR -----
+static void viewCalendar(const UiModel &m, uint32_t ms) {
+  topBar(m, ms, "CALENDAR");
+  if (!m.data || !m.data->nRaces) { noData(m, ms, "CALENDAR"); return; }
+  int ni = -1; nextRace(m, &ni);
+  const int rowH = 24, win = WIN_BOT - WIN_TOP;
+  float off = listOffset(lists[0], m.data->nRaces * rowH, win, ni >= 0 ? ni * rowH : 0, ms);
+  for (int i = 0; i < m.data->nRaces; i++) {
+    int y = WIN_TOP + i * rowH - (int)off;
+    if (y + rowH < WIN_TOP || y > WIN_BOT) continue;
+    const Race &r = m.data->races[i];
+    bool past = r.t[S_RACE] + 3 * 3600 <= m.now, nx = i == ni;
+    if (nx) { cv->fillRect(0, y, W, rowH - 2, C_RED_DIM); cv->fillRect(0, y, 4, rowH - 2, C_RED); }
+    uint16_t c = past ? RGB(80, 84, 92) : (nx ? C_WHITE : RGB(200, 204, 212));
+    char b[32]; snprintf(b, sizeof(b), "%02d", r.round);
+    text(10, y + 4, b, 2, past ? RGB(70, 74, 82) : C_RED);
+    strlcpy(b, r.name, 19); upper(b);
+    text(42, y + 1, b, 2, c);
+    struct tm lt; time_t tt = r.t[S_RACE]; localtime_r(&tt, &lt);
+    strftime(b, sizeof(b), "%d %b", &lt); upper(b);
+    char b2[40]; snprintf(b2, sizeof(b2), "%s  %s", b, r.loc); upper(b2);
+    text(42, y + 16, b2, 1, past ? RGB(70, 74, 82) : C_GREY);
+    if (r.t[S_S]) { cv->fillRect(W - 24, y + 2, 14, 11, past ? RGB(60, 20, 22) : C_RED); text(W - 21, y + 4, "S", 1, C_WHITE); }
+  }
+  fadeEdges();
+}
+
+// ----- standings -----
+struct TeamCol { const char *id; uint16_t col; };
+static uint16_t teamColor(const char *id) {
+  static const TeamCol T[] = {
+    {"mercedes", RGB(0, 210, 190)}, {"ferrari", RGB(232, 0, 32)}, {"red_bull", RGB(54, 113, 198)},
+    {"mclaren", RGB(255, 128, 0)}, {"rb", RGB(100, 148, 255)}, {"alpine", RGB(255, 135, 188)},
+    {"haas", RGB(182, 186, 189)}, {"audi", RGB(145, 20, 20)}, {"williams", RGB(0, 110, 255)},
+    {"aston_martin", RGB(0, 135, 110)}, {"cadillac", RGB(235, 235, 240)}};
+  for (auto &t : T) if (!strcmp(t.id, id)) return t.col;
+  return C_GREY;
+}
+
+static void viewDrivers(const UiModel &m, uint32_t ms) {
+  topBar(m, ms, "DRIVERS");
+  if (!m.data || !m.data->nDrivers) { noData(m, ms, "DRIVERS"); return; }
+  const int rowH = 22, win = WIN_BOT - WIN_TOP;
+  float off = listOffset(lists[1], m.data->nDrivers * rowH, win, 0, ms);
+  int lead = m.data->drivers[0].pts;
+  for (int i = 0; i < m.data->nDrivers; i++) {
+    int y = WIN_TOP + i * rowH - (int)off;
+    if (y + rowH < WIN_TOP || y > WIN_BOT) continue;
+    const Driver &d = m.data->drivers[i];
+    if (i < 3) cv->fillRect(0, y, W, rowH - 2, C_RED_DIM);
+    char b[16]; snprintf(b, sizeof(b), "%d", d.pos);
+    text(i < 9 ? 14 : 8, y + 3, b, 2, i < 3 ? C_RED : C_GREY);
+    cv->fillRect(36, y + 1, 4, rowH - 4, teamColor(d.team));
+    text(46, y + 3, d.code, 2, C_WHITE);
+    strlcpy(b, d.name, 12);
+    text(92, y + 7, b, 1, C_GREY);
+    snprintf(b, sizeof(b), "%d", d.pts);
+    text(W - 10 - strlen(b) * 12, y + 3, b, 2, C_WHITE);
+    if (i > 0) { snprintf(b, sizeof(b), "-%d", lead - d.pts); text(W - 10 - strlen(b) * 6 - 62, y + 7, b, 1, C_GREY); }
+  }
+  fadeEdges();
+}
+
+static void viewTeams(const UiModel &m, uint32_t ms) {
+  topBar(m, ms, "CONSTRUCTORS");
+  if (!m.data || !m.data->nTeams) { noData(m, ms, "CONSTRUCTORS"); return; }
+  const int rowH = 11, y0 = 33;
+  int mx = max(1, (int)m.data->teams[0].pts);
+  for (int i = 0; i < m.data->nTeams; i++) {
+    int y = y0 + i * rowH;
+    const Team &t = m.data->teams[i];
+    char b[24]; snprintf(b, sizeof(b), "%d", t.pos);
+    text(i < 9 ? 14 : 8, y + 1, b, 1, i < 3 ? C_RED : C_GREY);
+    strlcpy(b, t.name, 13); upper(b);
+    text(28, y + 1, b, 1, C_WHITE);
+    int bw = (int)(150.0f * t.pts / mx);
+    cv->fillRect(108, y + 1, 152, 7, C_DIM);
+    if (bw > 0) cv->fillRect(108, y + 1, bw, 7, teamColor(t.id));
+    snprintf(b, sizeof(b), "%d", t.pts);
+    text(W - 8 - strlen(b) * 6, y + 1, b, 1, C_WHITE);
+  }
+}
+
+static void screenRun(const UiModel &m, uint32_t ms) {
+  if (m.reader) { screenReader(m, ms); return; }
+  readerWasOpen = false;
+  switch (view) {
+    case V_SESSIONS: viewSessions(m, ms); break;
+    case V_CALENDAR: viewCalendar(m, ms); break;
+    case V_DRIVERS:  viewDrivers(m, ms); break;
+    case V_TEAMS:    viewTeams(m, ms); break;
+    default:         viewNext(m, ms); break;
+  }
+  badge(m, ms);
+  dots(ms);
+  checker(ms, H - 4, 4);
+}
+
+static void screenConnect(const UiModel &m, uint32_t ms, float logoReveal) {
+  int lw = LOGO_BIG_W, lh = LOGO_BIG_H;
+  int lx = (W - lw) / 2, ly = 22;
+  int clip = (int)(lw * logoReveal);
+  blitMask(lx, ly, LOGO_BIG, lw, lh, C_RED, clip);
+  if (logoReveal < 1.0f) {
+    // speed streaks + sweeping edge
+    for (int i = 0; i < 5; i++) {
+      int yy = ly + 3 + i * 6, len = 12 + ((i * 37) % 28);
+      cv->fillRect(lx + clip - len, yy, len, 1, blend(C_BG0, C_RED, 200 - i * 25));
+    }
+    cv->drawLine(lx + clip + 3, ly, lx + clip - 4, ly + lh, C_WHITE);
+  }
+  if (logoReveal < 1.0f) return;
+
+  static const char *labels[3] = {"WI-FI", "TIME", "DATA"};
+  int bx = 34, bw = 76, gap = 8, by = 78;
+  for (int i = 0; i < 3; i++) {
+    int x = bx + i * (bw + gap);
+    bool done = m.stage > i, cur = m.stage == i;
+    uint16_t col = done ? C_RED : (cur ? C_RED_MID : C_DIM);
+    cv->fillTriangle(x, by, x + bw, by, x + bw - 6, by + 8, col);
+    cv->fillTriangle(x, by, x + bw - 6, by + 8, x - 6, by + 8, col);
+    if (cur && !m.failing) {   // sweeping highlight
+      int hx = x + ((ms / 8) % (bw + 20)) - 10;
+      for (int k = 0; k < 10; k++) {
+        int xx = hx + k;
+        if (xx >= x - 3 && xx < x + bw - 6) cv->drawFastVLine(xx, by, 8, blend(C_RED_MID, C_WHITE, k * 20));
+      }
+    }
+    textC(x + bw / 2 - 3, by + 14, labels[i], 1, done ? C_WHITE : C_GREY);
+  }
+  const char *msg = m.stage == NET_WIFI ? "LINKING WI-FI" : m.stage == NET_TIME ? "SYNCING CLOCK" : "LOADING CALENDAR";
+  uint16_t mc = C_WHITE;
+  if (m.failing) { msg = "NO SIGNAL - RETRYING"; mc = C_RED; }
+  textC(W / 2, 116, msg, 2, mc);
+  const char *ch[4] = {"", ">", ">>", ">>>"};
+  textC(W / 2, 136, m.failing ? "" : ch[(ms / 250) % 4], 2, C_RED);
+  checker(ms, H - 4, 4);
+}
+
+static void screenBoot(uint32_t t, uint32_t ms) {
+  int gx = 60, gy = 52, gw = 200, gh = 50;
+  int lit = 0;
+  for (int i = 0; i < 5; i++) if (t > 300u + i * 450u) lit = i + 1;
+  if (t >= 3000) lit = 0;
+  gantry(gx, gy, gw, gh, lit, false, ms);
+  textC(W / 2, 118, t < 3000 ? "SYSTEM CHECK" : "", 1, C_GREY);
+  int pct = min((uint32_t)100, (uint32_t)(t * 100 / 3000));
+  cv->drawRect(100, 134, 120, 6, C_DIM);
+  cv->fillRect(101, 135, 118 * pct / 100, 4, C_RED);
+  if (t >= 3000 && t < 3090) {  // lights out flash
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint16_t *p = &fb[y * W + x]; *p = blend(*p, C_WHITE, 70); }
+  }
+}
+
+// ---------- API ----------
+bool ui_ready() { return phase == P_RUN; }
+
+void ui_begin() {
+  bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCLK, LCD_MOSI, GFX_NOT_DEFINED);
+  panel = new Arduino_ST7789(bus, LCD_RST, 7 /*rotation (mirrored landscape)*/, false, 172, 320, 34, 0, 34, 0);
+  cv = new Arduino_Canvas(W, H, panel);
+  pinMode(LCD_BL, OUTPUT);
+  digitalWrite(LCD_BL, HIGH);
+  if (!cv->begin()) { Serial.println("canvas alloc failed"); while (1) delay(1000); }
+  fb = cv->getFramebuffer();
+  cv->fillScreen(C_BG0);
+  cv->flush();
+  t0 = millis();
+}
+
+void ui_frame(const UiModel &m) {
+  uint32_t ms = millis();
+  uint32_t t = ms - t0;
+  drawBackground(ms);
+
+  switch (phase) {
+    case P_BOOT:
+      screenBoot(t, ms);
+      if (t >= 3100) phase = P_CONNECT;
+      break;
+    case P_CONNECT: {
+      float rev = min(1.0f, (t - 3100) / 800.0f);
+      screenConnect(m, ms, rev);
+      if (m.ready && rev >= 1.0f && t > 4600) { phase = P_TRANS; transStart = ms; }
+      break;
+    }
+    case P_TRANS: {
+      float p = min(1.0f, (ms - transStart) / 450.0f);
+      screenRun(m, ms);
+      int wx = (int)(p * (W + 20));
+      if (wx < W) {
+        cv->fillRect(wx, 0, W - wx, H, C_BG0);
+        cv->fillTriangle(wx, 0, wx + 8, 0, wx - 6, H, C_RED);
+        cv->fillTriangle(wx + 8, 0, wx + 2, H, wx - 6, H, C_RED);
+      }
+      if (p >= 1.0f) phase = P_RUN;
+      break;
+    }
+    case P_RUN: {
+      screenRun(m, ms);
+      uint32_t vt = ms - viewT0;
+      if (viewT0 && vt < 300 && !m.reader) {
+        float p = vt / 300.0f;
+        int bx = viewDir > 0 ? (int)(W * (1 - p)) : (int)(W * p);
+        if (viewDir > 0) cv->fillRect(0, 0, bx, H, C_BG0); else cv->fillRect(bx, 0, W - bx, H, C_BG0);
+        cv->fillTriangle(bx, 0, bx + 8, 0, bx - 6, H, C_RED);
+        cv->fillTriangle(bx + 8, 0, bx + 2, H, bx - 6, H, C_RED);
+      }
+      break;
+    }
+  }
+  scanline(ms);
+  cv->flush();
+}
