@@ -243,10 +243,10 @@ static void badge(const UiModel &m, uint32_t ms) {
 static uint32_t readerStart = 0;
 static bool readerWasOpen = false;
 static const int RD_TOP = 30, RD_BOT = 150;          // scroll window between header and footer
-static const int T_LH = 28, D_LH = 12;               // title / description line heights
+static const int T_LH = 21, D_LH = 18;               // title / description line heights
 static char tBuf[96], dBuf[420];
-static const char *tLine[8], *dLine[20];
-static int tLen[8], dLen[20], tN = 0, dN = 0;
+static const char *tLine[8], *dLine[28];
+static int tLen[8], dLen[28], tN = 0, dN = 0;
 static int contentH = 0;
 
 static int wrapText(const char *src, char *buf, size_t bn, int cols, const char **lines, int *lens, int maxLines) {
@@ -274,9 +274,9 @@ static void drawLineN(int x, int y, const char *s, int n, int size, uint16_t c) 
 static void screenReader(const UiModel &m, uint32_t ms) {
   if (!readerWasOpen) {
     readerStart = ms; readerWasOpen = true;
-    tN = wrapText(m.newsTitle, tBuf, sizeof(tBuf), 16, tLine, tLen, 8);   // size 3 -> 16 cols
-    dN = wrapText(m.newsDesc, dBuf, sizeof(dBuf), 51, dLine, dLen, 20);   // size 1 -> 51 cols
-    contentH = tN * T_LH + 16 + dN * D_LH;
+    tN = wrapText(m.newsTitle, tBuf, sizeof(tBuf), 25, tLine, tLen, 8);   // size 2 -> 25 cols
+    dN = wrapText(m.newsDesc, dBuf, sizeof(dBuf), 25, dLine, dLen, 28);   // size 2 -> 25 cols
+    contentH = tN * T_LH + 22 + dN * D_LH;
   }
   const int win = RD_BOT - RD_TOP;
   uint32_t t = ms - readerStart;
@@ -297,14 +297,14 @@ static void screenReader(const UiModel &m, uint32_t ms) {
   int y = RD_TOP - off;
   for (int i = 0; i < tN; i++, y += T_LH) {
     if (y + T_LH < RD_TOP || y > RD_BOT) continue;
-    drawLineN(8, y + 2, tLine[i], tLen[i], 3, C_WHITE);
+    drawLineN(8, y + 2, tLine[i], tLen[i], 2, C_WHITE);
   }
   y += 4;
   cv->fillRect(8, y, 36, 2, C_RED);
   y += 12;
   for (int i = 0; i < dN; i++, y += D_LH) {
     if (y + D_LH < RD_TOP || y > RD_BOT) continue;
-    drawLineN(8, y, dLine[i], dLen[i], 1, RGB(205, 208, 216));
+    drawLineN(8, y, dLine[i], dLen[i], 2, RGB(170, 175, 186));
   }
 
   // fade the text into the header/footer edges (crawl effect)
