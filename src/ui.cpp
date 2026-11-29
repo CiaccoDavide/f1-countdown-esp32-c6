@@ -309,12 +309,14 @@ static void screenReader(const UiModel &m, uint32_t ms) {
   }
 
   // fade the text into the header/footer edges (crawl effect)
+  const bool moving = c < ENTRY || (c >= ENTRY + LINGER && c < ENTRY + LINGER + scrollMs);
+  const bool fadeTop = moving && off > 0, fadeBot = moving && off < maxScroll;
   for (int k = 0; k < 14; k++) {
     uint8_t a = 255 - k * 18;
     int yt = RD_TOP + k, yb = RD_BOT - 1 - k;
     for (int x = 0; x < W; x++) {
-      uint16_t *p = &fb[yt * W + x]; *p = blend(*p, C_BG0, a);
-      p = &fb[yb * W + x]; *p = blend(*p, C_BG0, a);
+      if (fadeTop) { uint16_t *p = &fb[yt * W + x]; *p = blend(*p, C_BG0, a); }
+      if (fadeBot) { uint16_t *p = &fb[yb * W + x]; *p = blend(*p, C_BG0, a); }
     }
   }
 
@@ -338,7 +340,7 @@ static int view = V_NEXT;
 static uint32_t viewT0 = 0;
 static int viewDir = 1;
 
-struct ListState { float off = 0; uint32_t holdUntil = 0; bool init = false; };
+struct ListState { float off = 0; uint32_t holdUntil = 0; bool init = false; bool moving = false; };
 static ListState lists[3];   // 0 = calendar, 1 = drivers, 2 = constructors (season-over podium layout)
 
 static const int WIN_TOP = 34, WIN_BOT = 156;
@@ -396,6 +398,7 @@ static float listOffset(ListState &l, int total, int win, float startOff, uint32
   float dt = lastMs ? (ms - lastMs) / 1000.0f : 0; if (dt < 0) dt = 0; if (dt > 0.2f) dt = 0.033f; lastMs = ms;
   float maxOff = max(0, total - win);
   if (!l.init) { l.init = true; l.off = min(startOff, maxOff); l.holdUntil = ms + 2500; }
+  l.moving = ms >= l.holdUntil && l.off < maxOff;
   if (ms >= l.holdUntil) {
     l.off += 16 * dt;
     if (l.off >= maxOff) { l.off = maxOff; l.holdUntil = ms + 3500; if (maxOff > 0) { l.init = false; } }
@@ -404,13 +407,13 @@ static float listOffset(ListState &l, int total, int win, float startOff, uint32
   return l.off;
 }
 
-static void fadeEdges() {
+static void fadeEdges(bool top = true, bool bottom = true) {
   for (int k = 0; k < 10; k++) {
     uint8_t a = 255 - k * 25;
     int yt = WIN_TOP + k, yb = WIN_BOT - 1 - k;
     for (int x = 0; x < W; x++) {
-      uint16_t *p = &fb[yt * W + x]; *p = blend(*p, C_BG0, a);
-      p = &fb[yb * W + x]; *p = blend(*p, C_BG0, a);
+      if (top) { uint16_t *p = &fb[yt * W + x]; *p = blend(*p, C_BG0, a); }
+      if (bottom) { uint16_t *p = &fb[yb * W + x]; *p = blend(*p, C_BG0, a); }
     }
   }
 }
@@ -605,7 +608,8 @@ static void viewCalendar(const UiModel &m, uint32_t ms) {
   if (!m.data || !m.data->nRaces) { noData(m, ms, "CALENDAR"); return; }
   int ni = -1; nextRace(m, &ni);
   const int rowH = 27, win = WIN_BOT - WIN_TOP;
-  float off = listOffset(lists[0], m.data->nRaces * rowH, win, ni >= 0 ? ni * rowH : 0, ms);
+  const int total = m.data->nRaces * rowH;
+  float off = listOffset(lists[0], total, win, ni >= 0 ? ni * rowH : 0, ms);
   for (int i = 0; i < m.data->nRaces; i++) {
     int y = WIN_TOP + i * rowH - (int)off;
     if (y + rowH < WIN_TOP || y > WIN_BOT) continue;
@@ -623,7 +627,7 @@ static void viewCalendar(const UiModel &m, uint32_t ms) {
     text(42, y + 18, b2, 1, past ? RGB(70, 74, 82) : C_GREY);
     if (r.t[S_S]) { cv->fillRect(W - 24, y + 4, 14, 11, past ? RGB(60, 20, 22) : C_RED); text(W - 21, y + 6, "S", 1, C_WHITE); }
   }
-  fadeEdges();
+  fadeEdges(lists[0].moving && off > 0.5f, lists[0].moving && off < max(0, total - win) - 0.5f);
   paintBg(0, WIN_TOP); paintBg(WIN_BOT, H);   // rows must never overlap header/footer
   topBar(m, ms, "CALENDAR");
 }
@@ -653,7 +657,8 @@ static void viewDrivers(const UiModel &m, uint32_t ms) {
   const int rowH = DRV_ROW, win = WIN_BOT - WIN_TOP;
   const bool pod = seasonOver && m.data->nDrivers >= 3;
   const int hdr = pod ? PODIUM_HDR : 0, first = pod ? 3 : 0;
-  float off = listOffset(lists[1], hdr + (m.data->nDrivers - first) * rowH, win, 0, ms);
+  const int total = hdr + (m.data->nDrivers - first) * rowH;
+  float off = listOffset(lists[1], total, win, 0, ms);
   int lead = m.data->drivers[0].pts;
   if (pod) {
     const char *code[3], *name[3], *team[3]; int pts[3];
@@ -676,7 +681,7 @@ static void viewDrivers(const UiModel &m, uint32_t ms) {
     if (i > 0) { snprintf(b, sizeof(b), "-%d", lead - d.pts); text(W - 10 - strlen(b) * 6 - 62, y + 7, b, 1, C_GREY); }
     else if (seasonOver) text(W - 10 - 48 - 62, y + 7, "CHAMPION", 1, C_RED);
   }
-  fadeEdges();
+  fadeEdges(lists[1].moving && off > 0.5f, lists[1].moving && off < max(0, total - win) - 0.5f);
   paintBg(0, WIN_TOP); paintBg(WIN_BOT, H);   // rows must never overlap header/footer
   char t[20]; standingsTitle(t, sizeof(t), m, "DRIVERS", "DRIVERS");
   topBar(m, ms, t);
@@ -715,7 +720,8 @@ static void viewTeams(const UiModel &m, uint32_t ms) {
   }
   // season over: champion podium header, remaining teams scroll below it
   const int win = WIN_BOT - WIN_TOP;
-  float off = listOffset(lists[2], PODIUM_HDR + (m.data->nTeams - 3) * rowH, win, 0, ms);
+  const int total = PODIUM_HDR + (m.data->nTeams - 3) * rowH;
+  float off = listOffset(lists[2], total, win, 0, ms);
   const char *code[3], *name[3], *team[3]; int pts[3];
   for (int i = 0; i < 3; i++) { const Team &t = m.data->teams[i]; code[i] = teamCode(t.id); name[i] = t.name; team[i] = t.id; pts[i] = t.pts; }
   drawPodium(code, name, team, pts, 160, WIN_TOP + PODIUM_HDR - 4 - (int)off, true, "CHAMPION");
@@ -724,7 +730,7 @@ static void viewTeams(const UiModel &m, uint32_t ms) {
     if (y + rowH < WIN_TOP || y > WIN_BOT) continue;
     teamRow(m, i, y, mx);
   }
-  fadeEdges();
+  fadeEdges(lists[2].moving && off > 0.5f, lists[2].moving && off < max(0, total - win) - 0.5f);
   paintBg(0, WIN_TOP); paintBg(WIN_BOT, H);
   topBar(m, ms, tt);
 }
