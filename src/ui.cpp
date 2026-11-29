@@ -14,6 +14,7 @@ static Arduino_Canvas *cv;
 static uint16_t *fb;
 
 static uint32_t t0;                 // boot time
+static uint32_t dbgFreezeMs = 0;    // debug: >0 freezes animation time (screenshots)
 static uint32_t transStart = 0;     // when RUN transition started
 enum Phase { P_BOOT, P_CONNECT, P_TRANS, P_RUN };
 static Phase phase = P_BOOT;
@@ -392,7 +393,7 @@ static void dots(uint32_t ms) {
 // Auto-scrolling list helper: returns current pixel offset
 static float listOffset(ListState &l, int total, int win, float startOff, uint32_t ms) {
   static uint32_t lastMs = 0;
-  float dt = lastMs ? (ms - lastMs) / 1000.0f : 0; if (dt > 0.2f) dt = 0.033f; lastMs = ms;
+  float dt = lastMs ? (ms - lastMs) / 1000.0f : 0; if (dt < 0) dt = 0; if (dt > 0.2f) dt = 0.033f; lastMs = ms;
   float maxOff = max(0, total - win);
   if (!l.init) { l.init = true; l.off = min(startOff, maxOff); l.holdUntil = ms + 2500; }
   if (ms >= l.holdUntil) {
@@ -457,7 +458,7 @@ static void drawPodium(const char *code[3], const char *name[3], const char *tea
                        int cx, int baseY, bool compact, const char *topTag) {
   static const int order[3] = {1, 0, 2};
   const int stepW = compact ? 82 : 88, gap = 4;
-  const int hs[2][3] = {{56, 42, 32}, {34, 26, 20}};
+  const int hs[2][3] = {{50, 38, 28}, {34, 26, 20}};
   for (int k = 0; k < 3; k++) {
     int rank = order[k];
     int x = cx - stepW / 2 + (k - 1) * (stepW + gap);
@@ -544,16 +545,16 @@ static void viewNext(const UiModel &m, uint32_t ms) {
     // round tag + date
     char b[40];
     snprintf(b, sizeof(b), "ROUND %d / %d", r->round, m.data->nRaces);
-    text(8, 108, b, 1, C_RED);
+    text(8, 103, b, 1, C_RED);
     struct tm lt; time_t rt = r->t[S_RACE]; localtime_r(&rt, &lt);
     strftime(b, sizeof(b), "%a %d %b  %H:%M", &lt); upper(b);
-    text(8, 120, b, 2, C_WHITE);
+    text(8, 115, b, 2, C_WHITE);
     // weekend progress bar (first session -> race start)
     time_t start = r->t[S_FP1] ? r->t[S_FP1] : r->t[S_RACE] - 3 * 86400;
     float prog = m.now <= start ? 0 : min(1.0f, (m.now - start) / (float)(r->t[S_RACE] - start));
-    cv->drawRect(8, 144, 196, 6, C_DIM);
-    if (prog > 0) cv->fillRect(9, 145, (int)(194 * prog), 4, C_RED);
-    text(8, 134, m.now < start ? "WEEKEND PROGRESS" : "RACE WEEKEND", 1, C_GREY);
+    cv->drawRect(8, 147, 196, 6, C_DIM);
+    if (prog > 0) cv->fillRect(9, 148, (int)(194 * prog), 4, C_RED);
+    text(8, 136, "WEEKEND PROGRESS", 1, C_GREY);
   }
 }
 
@@ -579,7 +580,7 @@ static void viewSessions(const UiModel &m, uint32_t ms) {
   int nextI = -1;
   for (int i = 0; i < n; i++) if (ss[i].t + ss[i].dur > m.now) { nextI = i; break; }
 
-  const int rowH = 17, y0 = 36;
+  const int rowH = 22, y0 = 38;
   for (int i = 0; i < n; i++) {
     int y = y0 + i * rowH;
     long d = (long)(ss[i].t - m.now);
@@ -589,13 +590,13 @@ static void viewSessions(const UiModel &m, uint32_t ms) {
       cv->fillRect(0, y - 1, 4, rowH, C_RED);
     }
     uint16_t c = done ? C_GREY : (nx ? C_WHITE : RGB(190, 194, 202));
-    text(10, y + 1, ss[i].label, 2, done ? RGB(80, 84, 92) : c);
+    text(10, y + 4, ss[i].label, 2, done ? RGB(80, 84, 92) : c);
     struct tm lt; time_t tt = ss[i].t; localtime_r(&tt, &lt);
     char b[24]; strftime(b, sizeof(b), "%a %H:%M", &lt); upper(b);
-    text(128, y + 5, b, 1, done ? RGB(80, 84, 92) : C_GREY);
-    if (done) { text(W - 8 - 4 * 12, y + 1, "DONE", 2, RGB(70, 74, 82)); }
-    else if (live) { if ((ms / 500) & 1) text(W - 8 - 4 * 12, y + 1, "LIVE", 2, C_GREEN); }
-    else { fmtCountdown(b, sizeof(b), d); text(W - 8 - strlen(b) * 12, y + 1, b, 2, nx ? C_WHITE : C_GREY); }
+    text(128, y + 8, b, 1, done ? RGB(80, 84, 92) : C_GREY);
+    if (done) { text(W - 8 - 4 * 12, y + 4, "DONE", 2, RGB(70, 74, 82)); }
+    else if (live) { if ((ms / 500) & 1) text(W - 8 - 4 * 12, y + 4, "LIVE", 2, C_GREEN); }
+    else { fmtCountdown(b, sizeof(b), d); text(W - 8 - strlen(b) * 12, y + 4, b, 2, nx ? C_WHITE : C_GREY); }
   }
 }
 
@@ -603,7 +604,7 @@ static void viewSessions(const UiModel &m, uint32_t ms) {
 static void viewCalendar(const UiModel &m, uint32_t ms) {
   if (!m.data || !m.data->nRaces) { noData(m, ms, "CALENDAR"); return; }
   int ni = -1; nextRace(m, &ni);
-  const int rowH = 24, win = WIN_BOT - WIN_TOP;
+  const int rowH = 27, win = WIN_BOT - WIN_TOP;
   float off = listOffset(lists[0], m.data->nRaces * rowH, win, ni >= 0 ? ni * rowH : 0, ms);
   for (int i = 0; i < m.data->nRaces; i++) {
     int y = WIN_TOP + i * rowH - (int)off;
@@ -613,14 +614,14 @@ static void viewCalendar(const UiModel &m, uint32_t ms) {
     if (nx) { cv->fillRect(0, y, W, rowH - 2, C_RED_DIM); cv->fillRect(0, y, 4, rowH - 2, C_RED); }
     uint16_t c = past ? RGB(80, 84, 92) : (nx ? C_WHITE : RGB(200, 204, 212));
     char b[32]; snprintf(b, sizeof(b), "%02d", r.round);
-    text(10, y + 4, b, 2, past ? RGB(70, 74, 82) : C_RED);
+    text(10, y + 5, b, 2, past ? RGB(70, 74, 82) : C_RED);
     strlcpy(b, r.name, 19); upper(b);
     text(42, y + 1, b, 2, c);
     struct tm lt; time_t tt = r.t[S_RACE]; localtime_r(&tt, &lt);
     strftime(b, sizeof(b), "%d %b", &lt); upper(b);
     char b2[40]; snprintf(b2, sizeof(b2), "%s  %s", b, r.loc); upper(b2);
-    text(42, y + 16, b2, 1, past ? RGB(70, 74, 82) : C_GREY);
-    if (r.t[S_S]) { cv->fillRect(W - 24, y + 2, 14, 11, past ? RGB(60, 20, 22) : C_RED); text(W - 21, y + 4, "S", 1, C_WHITE); }
+    text(42, y + 18, b2, 1, past ? RGB(70, 74, 82) : C_GREY);
+    if (r.t[S_S]) { cv->fillRect(W - 24, y + 4, 14, 11, past ? RGB(60, 20, 22) : C_RED); text(W - 21, y + 6, "S", 1, C_WHITE); }
   }
   fadeEdges();
   paintBg(0, WIN_TOP); paintBg(WIN_BOT, H);   // rows must never overlap header/footer
@@ -645,7 +646,7 @@ static void standingsTitle(char *out, size_t n, const UiModel &m, const char *no
   if (final && y) snprintf(out, n, "%d %s", y, shortName); else strlcpy(out, normal, n);
 }
 
-static const int PODIUM_HDR = 74;
+static const int PODIUM_HDR = 82;
 
 static void viewDrivers(const UiModel &m, uint32_t ms) {
   if (!m.data || !m.data->nDrivers) { noData(m, ms, "DRIVERS"); return; }
@@ -762,7 +763,7 @@ static const char *numStr(char *b, size_t n, int v, const char *unit = "") {
 static void detailFooter(const char *fact, uint32_t ms) {
   cv->fillRect(0, 150, W, 18, C_BG0);
   cv->drawFastHLine(8, 150, W - 16, C_DIM);
-  if (fact && *fact) { char b[60]; strlcpy(b, fact, 54); text(8, 153, b, 1, C_GREY); }
+  if (fact && *fact) { char b[60]; strlcpy(b, fact, 54); text(8, 152, b, 1, C_GREY); }
   if ((ms / 700) & 1) textC(W / 2, 161, "TAP TO CLOSE   SWIPE FOR NEXT", 1, C_RED);
 }
 
@@ -951,7 +952,7 @@ void ui_begin() {
 }
 
 void ui_frame(const UiModel &m) {
-  uint32_t ms = millis();
+  uint32_t ms = dbgFreezeMs ? dbgFreezeMs : millis();
   curData = m.data; curProf = m.prof;
   seasonOver = m.data && m.data->nRaces > 0 && !nextRace(m);
   {
@@ -1008,3 +1009,21 @@ void ui_frame(const UiModel &m) {
   scanline(ms);
   cv->flush();
 }
+
+#ifdef DEBUG_CONSOLE
+// ---- debug hooks used by tools/screenshots.py (build with -DDEBUG_CONSOLE) ----
+void ui_debugFreeze(uint32_t ms) { dbgFreezeMs = ms; }
+void ui_debugView(int v) { view = v; viewT0 = 0; }
+void ui_debugPhase(int ph, uint32_t t) { phase = (Phase)ph; t0 = (dbgFreezeMs ? dbgFreezeMs : millis()) - t; }
+void ui_debugDetail(int kind, int idx) { detailKind = kind; detailIdx = idx; viewT0 = 0; }
+void ui_debugSnap() {
+  Serial.printf("SNAP %d %d\n", W, H);
+  char line[W * 4 + 2];
+  for (int y = 0; y < H; y++) {
+    for (int x = 0; x < W; x++) snprintf(line + x * 4, 5, "%04X", fb[y * W + x]);
+    line[W * 4] = '\n'; line[W * 4 + 1] = 0;
+    Serial.write((const uint8_t *)line, W * 4 + 1);
+  }
+  Serial.println("SNAP-END");
+}
+#endif

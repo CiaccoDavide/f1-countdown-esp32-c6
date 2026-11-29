@@ -192,3 +192,15 @@ void news_closeCurrent() {
   xSemaphoreGive(mtx);
   opened = false;
 }
+
+#ifdef DEBUG_CONSOLE
+bool news_debugOpen() {
+  bool ok = false;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (!items.empty()) { openId = items[0].id; curTitle = items[0].title; curDesc = items[0].desc; ok = true; }
+  xSemaphoreGive(mtx);
+  opened = ok;
+  return ok;
+}
+void news_debugClose() { opened = false; }
+#endif

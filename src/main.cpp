@@ -116,6 +116,34 @@ static void netTask(void *) {
   }
 }
 
+#ifdef DEBUG_CONSOLE
+static time_t dbgNow = 0;
+static bool dbgNet = false; static int dbgStage = 0; static bool dbgFailing = false;
+static void debugConsole() {
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n') { if (c != '\r') line += c; continue; }
+    const char *l = line.c_str();
+    int a = 0, b = 0, d = 0;
+    if (!strncmp(l, "now ", 4)) dbgNow = atol(l + 4);
+    else if (!strncmp(l, "freeze ", 7)) ui_debugFreeze(strtoul(l + 7, nullptr, 10));
+    else if (!strncmp(l, "view ", 5)) ui_debugView(atoi(l + 5));
+    else if (sscanf(l, "phase %d %d", &a, &b) == 2) ui_debugPhase(a, b);
+    else if (sscanf(l, "net %d %d %d", &a, &b, &d) == 3) { dbgNet = true; dbgStage = a; dbgFailing = b; }
+    else if (!strcmp(l, "netlive")) dbgNet = false;
+    else if (sscanf(l, "detail %d %d", &a, &b) == 2) ui_debugDetail(a, b);
+    else if (!strcmp(l, "nodetail")) ui_debugDetail(0, 0);
+    else if (!strcmp(l, "reader")) news_debugOpen();
+    else if (!strcmp(l, "noreader")) news_debugClose();
+    else if (!strcmp(l, "snap")) ui_debugSnap();
+    else if (!strcmp(l, "live")) { dbgNow = 0; ui_debugFreeze(0); dbgNet = false; }
+    Serial.println("OK");
+    line = "";
+  }
+}
+#endif
+
 void setup() {
   Serial.begin(115200);
   dataMutex = xSemaphoreCreateMutex();
@@ -127,6 +155,9 @@ void setup() {
 }
 
 void loop() {
+#ifdef DEBUG_CONSOLE
+  debugConsole();
+#endif
   TouchEvent te = touch_poll();
   if (te != TE_NONE && ui_ready()) {
     if (news_isOpen()) {
@@ -172,6 +203,10 @@ void loop() {
   m.lastPollTime = lastPollTime;
   m.now = time(nullptr) + DEBUG_TIME_OFFSET;
   m.prof = profSnapVer ? &profSnap : nullptr;
+#ifdef DEBUG_CONSOLE
+  if (dbgNow) m.now = dbgNow;
+  if (dbgNet) { m.ready = false; m.stage = (NetStage)dbgStage; m.failing = dbgFailing; }
+#endif
   m.data = snapVersion ? &snapshot : nullptr;
   m.unread = news_unread();
   m.reader = news_isOpen();

@@ -32,17 +32,18 @@
 ## 📚 Table of contents
 
 1. [✨ What it does](#-what-it-does)
-2. [🧭 Using it: views & gestures](#-using-it-views--gestures)
-3. [🔵 Hardware](#-hardware)
-4. [🚀 Quick start](#-quick-start)
-5. [⚙️ Configuration reference](#️-configuration-reference)
-6. [🧠 How it works](#-how-it-works)
-7. [🟡 The data files](#-the-data-files)
-8. [🟢 Maintaining the project](#-maintaining-the-project)
-9. [🔴 Hacking on the firmware](#-hacking-on-the-firmware)
-10. [🩺 Troubleshooting](#-troubleshooting)
-11. [🗂️ Project layout](#️-project-layout)
-12. [⚖️ Credits & legal](#️-credits--legal)
+2. [📸 Screenshots](#-screenshots)
+3. [🧭 Using it: views & gestures](#-using-it-views--gestures)
+4. [🔵 Hardware](#-hardware)
+5. [🚀 Quick start](#-quick-start)
+6. [⚙️ Configuration reference](#️-configuration-reference)
+7. [🧠 How it works](#-how-it-works)
+8. [🟡 The data files](#-the-data-files)
+9. [🟢 Maintaining the project](#-maintaining-the-project)
+10. [🔴 Hacking on the firmware](#-hacking-on-the-firmware)
+11. [🩺 Troubleshooting](#-troubleshooting)
+12. [🗂️ Project layout](#️-project-layout)
+13. [⚖️ Credits & legal](#️-credits--legal)
 
 ---
 
@@ -58,6 +59,45 @@
 - 🔴 **Podium panels** – from the end of qualifying until lights-out the default screen is the **qualifying top 3** (with the race countdown still visible); for the day after a race it is the **race podium**. After the final race both standings open with a champion podium.
 - 🔴 **Season-end mode** – after the final race only the standings stay (with a `CHAMPION` tag) until the next calendar is published, then everything returns by itself.
 - 🟢 **Self-updating data** – a GitHub Action rebuilds the calendar and standings every 30 minutes; profile data is refreshed with a saved AI-agent prompt.
+
+---
+
+## 📸 Screenshots
+
+> ⚪ Captured **from the real board**: a debug build can freeze animation time, fake the date and dump the framebuffer over USB (see [Screenshots tool](#-regenerating-these-screenshots)). Dates differ per shot on purpose, to show every state.
+
+### 🎬 Boot & connecting
+| Start lights | Logo reveal |
+|:--:|:--:|
+| ![Boot lights](docs/screens/boot-lights.png) | ![Logo reveal](docs/screens/boot-logo.png) |
+| **Connecting** (Wi-Fi → time → data) | **No signal** (retrying) |
+| ![Connecting](docs/screens/connecting.png) | ![No signal](docs/screens/no-signal.png) |
+
+### 🏎️ Race weekend
+| Countdown to the next GP | Race weekend sessions |
+|:--:|:--:|
+| ![Next GP](docs/screens/next-gp.png) | ![Sessions](docs/screens/sessions.png) |
+| **Lights out!** | **Race live** (elapsed timer) |
+| ![Lights out](docs/screens/lights-out.png) | ![Race live](docs/screens/race-live.png) |
+
+### 🏆 Podium panels
+| Qualifying top 3 (until lights-out, countdown stays) | Race podium (the day after) |
+|:--:|:--:|
+| ![Qualifying podium](docs/screens/podium-quali.png) | ![Race podium](docs/screens/podium-race.png) |
+
+### 📊 Calendar & standings
+| Calendar | Drivers |
+|:--:|:--:|
+| ![Calendar](docs/screens/calendar.png) | ![Drivers](docs/screens/drivers.png) |
+| **Constructors** | **Driver detail** (tap a row) |
+| ![Constructors](docs/screens/constructors.png) | ![Driver detail](docs/screens/detail-driver.png) |
+| **Team detail** (tap a row) | **News reader** |
+| ![Team detail](docs/screens/detail-team.png) | ![News reader](docs/screens/news-reader.png) |
+
+### 🏁 After the final race (season-over mode)
+| Drivers' champion podium | Constructors' champion podium |
+|:--:|:--:|
+| ![Season over drivers](docs/screens/season-over-drivers.png) | ![Season over constructors](docs/screens/season-over-constructors.png) |
 
 ---
 
@@ -315,6 +355,19 @@ PLATFORMIO_BUILD_FLAGS="-DDEBUG_TIME_OFFSET=691200" pio run -t upload --upload-p
 
 🟠 **Reflash a normal build afterwards** — the flag is baked into the flashed firmware, so the board keeps living in the future (and will show "season over") until you do.
 
+### 📸 Regenerating these screenshots
+
+A firmware built with `-DDEBUG_CONSOLE` exposes a tiny serial console (`now <epoch>`, `view <n>`, `detail <kind> <idx>`, `freeze <ms>`, `snap`, …) used by `tools/screenshots.py` to dump the framebuffer and turn it into PNGs.
+
+```bash
+PLATFORMIO_BUILD_FLAGS="-DDEBUG_CONSOLE" pio run -t upload --upload-port /dev/cu.usbmodemXXXX
+python3 -m venv /tmp/venv && /tmp/venv/bin/pip install pyserial pillow
+/tmp/venv/bin/python tools/screenshots.py /dev/cu.usbmodemXXXX     # writes docs/screens/*.png
+pio run -t upload --upload-port /dev/cu.usbmodemXXXX                # 🟠 reflash a NORMAL build afterwards
+```
+
+Screenshots make layout regressions obvious (overlapping text, clipped rows) — re-take them after UI changes.
+
 ### ✅ Verification checklist after changes
 
 - [ ] `pio run` builds; RAM/flash look sane
@@ -368,6 +421,8 @@ PLATFORMIO_BUILD_FLAGS="-DDEBUG_TIME_OFFSET=691200" pio run -t upload --upload-p
 │   ├── validate_profiles.py       # profiles.json checker
 │   ├── gen_circuits.py            # GeoJSON → src/circuits.h
 │   ├── gen_logo.py + f1.svg       # SVG → src/assets_logo.h
+│   ├── screenshots.py             # board → docs/screens/*.png (needs a -DDEBUG_CONSOLE build)
+├── 🖼️ docs/screens/               # README screenshots, captured from the real board
 ├── 🟢 prompts/refresh-profiles.md # the agent prompt for profile refreshes
 └── 🟢 .github/workflows/update-f1-data.yml
 ```

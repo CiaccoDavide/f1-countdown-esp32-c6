@@ -29,3 +29,10 @@ bool ui_openDetailAt(int x, int y);   // tap on a standings row -> detail panel 
 void ui_detailClose();
 void ui_detailMove(int dir);          // next/previous driver or team
 bool ui_ready();   // true once the boot/connect sequence is done
+#ifdef DEBUG_CONSOLE
+void ui_debugFreeze(uint32_t ms);
+void ui_debugView(int v);
+void ui_debugPhase(int ph, uint32_t t);
+void ui_debugDetail(int kind, int idx);
+void ui_debugSnap();
+#endif
