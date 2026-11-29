@@ -51,6 +51,20 @@ bool f1_parse(Stream &s, F1Data &out) {
     strlcpy(d.id, r["id"] | "", sizeof(d.id));
     strlcpy(d.name, r["name"] | "", sizeof(d.name));
   }
+  auto readPodium = [](JsonObject o, Podium &pd) {
+    if (o.isNull()) return;
+    JsonArray a = o["podium"].as<JsonArray>();
+    if (a.size() < 3) return;
+    pd.round = o["round"] | 0; pd.season = o["season"] | 0;
+    for (int i = 0; i < 3; i++) {
+      strlcpy(pd.p[i].code, a[i]["code"] | "", sizeof(pd.p[i].code));
+      strlcpy(pd.p[i].name, a[i]["name"] | "", sizeof(pd.p[i].name));
+      strlcpy(pd.p[i].team, a[i]["team"] | "", sizeof(pd.p[i].team));
+    }
+    pd.valid = true;
+  };
+  readPodium(doc["results"]["race"].as<JsonObject>(), out.racePodium);
+  readPodium(doc["results"]["quali"].as<JsonObject>(), out.qualiPodium);
   return out.nRaces > 0;
 }
 

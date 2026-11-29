@@ -16,12 +16,16 @@ struct Team   { uint8_t pos; char id[16], name[20]; uint16_t pts; };
 #define MAX_DRIVERS 28
 #define MAX_TEAMS 12
 
+struct PodiumEntry { char code[4], name[16], team[16]; };
+struct Podium { bool valid = false; uint8_t round = 0; uint16_t season = 0; PodiumEntry p[3]; };
+
 struct F1Data {
   uint8_t nRaces = 0, nDrivers = 0, nTeams = 0;
   uint16_t season = 0, standingsSeason = 0;
   Race races[MAX_RACES];
   Driver drivers[MAX_DRIVERS];
   Team teams[MAX_TEAMS];
+  Podium racePodium, qualiPodium;   // latest completed race / upcoming race's qualifying
 };
 
 time_t parseTimestamp(const char *s);        // ISO-8601 ("...Z" or +HH:MM; none = UTC)

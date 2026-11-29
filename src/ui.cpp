@@ -332,7 +332,7 @@ static void screenReader(const UiModel &m, uint32_t ms) {
 }
 
 // ---------- views ----------
-enum View { V_NEXT, V_SESSIONS, V_CALENDAR, V_DRIVERS, V_TEAMS, V_COUNT };
+enum View { V_PODIUM, V_NEXT, V_SESSIONS, V_CALENDAR, V_DRIVERS, V_TEAMS, V_COUNT };
 static int view = V_NEXT;
 static uint32_t viewT0 = 0;
 static int viewDir = 1;
@@ -346,7 +346,15 @@ static bool seasonOver = false;
 static const F1Data *curData = nullptr;
 static const Profiles *curProf = nullptr;
 static int detailKind = 0, detailIdx = 0;      // 0 none, 1 driver, 2 constructor
-static bool viewAllowed(int v) { return !seasonOver || v == V_DRIVERS || v == V_TEAMS; }
+static int podiumMode = 0;                     // 0 none, 1 qualifying podium, 2 race podium
+static const Podium *curPod = nullptr;
+static const Race *curPodRace = nullptr;
+static const uint32_t PODIUM_QUALI_DELAY = 90 * 60;           // qualifying considered over this long after it starts
+static const uint32_t PODIUM_RACE_FROM = 2 * 3600, PODIUM_RACE_TO = 26 * 3600;   // "the day after" the race
+static bool viewAllowed(int v) {
+  if (v == V_PODIUM) return podiumMode != 0;
+  return !seasonOver || v == V_DRIVERS || v == V_TEAMS;
+}
 
 void ui_nav(int dir) {
   int v = view;
@@ -409,6 +417,96 @@ static void fadeEdges() {
 static void noData(const UiModel &m, uint32_t ms, const char *title) {
   topBar(m, ms, title);
   textC(W / 2, 80, m.data ? "NOTHING TO SHOW" : "NO DATA YET", 2, C_GREY);
+}
+
+static uint16_t teamColor(const char *id);
+
+// ----- podium -----
+static const Race *upcomingRace(const UiModel &m) {
+  if (!m.data) return nullptr;
+  for (int i = 0; i < m.data->nRaces; i++) if (m.data->races[i].t[S_RACE] > m.now) return &m.data->races[i];
+  return nullptr;
+}
+
+static int computePodiumMode(const UiModel &m, const Podium **pod, const Race **race) {
+  if (!m.data) return 0;
+  const F1Data *d = m.data;
+  const Race *up = upcomingRace(m);
+  if (up && d->qualiPodium.valid && d->qualiPodium.round == up->round && up->t[S_Q] &&
+      m.now >= up->t[S_Q] + PODIUM_QUALI_DELAY && m.now < up->t[S_RACE]) { *pod = &d->qualiPodium; *race = up; return 1; }
+  if (d->racePodium.valid)
+    for (int i = 0; i < d->nRaces; i++) {
+      const Race &r = d->races[i];
+      if (r.round == d->racePodium.round && m.now >= r.t[S_RACE] + PODIUM_RACE_FROM && m.now < r.t[S_RACE] + PODIUM_RACE_TO) {
+        *pod = &d->racePodium; *race = &r; return 2;
+      }
+    }
+  return 0;
+}
+
+static void crown(int cx, int y) {
+  uint16_t g = RGB(255, 196, 32);
+  cv->fillRect(cx - 8, y + 6, 17, 4, g);
+  cv->fillTriangle(cx - 8, y + 6, cx - 8, y, cx - 3, y + 6, g);
+  cv->fillTriangle(cx - 4, y + 6, cx, y - 2, cx + 4, y + 6, g);
+  cv->fillTriangle(cx + 3, y + 6, cx + 8, y, cx + 8, y + 6, g);
+}
+
+// Three-step podium (P2 left, P1 centre, P3 right). compact = smaller version for the standings header.
+static void drawPodium(const char *code[3], const char *name[3], const char *team[3], const int *pts,
+                       int cx, int baseY, bool compact, const char *topTag) {
+  static const int order[3] = {1, 0, 2};
+  const int stepW = compact ? 82 : 88, gap = 4;
+  const int hs[2][3] = {{56, 42, 32}, {34, 26, 20}};
+  for (int k = 0; k < 3; k++) {
+    int rank = order[k];
+    int x = cx - stepW / 2 + (k - 1) * (stepW + gap);
+    int h = hs[compact][rank], top = baseY - h;
+    uint16_t tc = teamColor(team[rank]);
+    cv->fillRect(x, top, stepW, h, blend(C_BG0, tc, 90));
+    cv->fillRect(x, top, stepW, 3, tc);
+    char nb[2] = {(char)('1' + rank), 0};
+    int ns = compact ? 2 : 3, nh = ns * 8;
+    textC(x + stepW / 2, top + 3 + (h - 3 - nh) / 2, nb, ns, C_WHITE);
+    int mid = x + stepW / 2;
+    if (compact) {
+      if (pts) { char pb[12]; snprintf(pb, sizeof(pb), "%d PTS", pts[rank]); textC(mid, top - 9, pb, 1, C_GREY); }
+      textC(mid, top - 25, code[rank], 2, C_WHITE);
+      if (rank == 0 && topTag) textC(mid, top - 36, topTag, 1, C_RED);
+    } else {
+      textC(mid, top - 18, code[rank], 2, C_WHITE);
+      char nm[16]; strlcpy(nm, name[rank], sizeof(nm));
+      textC(mid, top - 28, nm, 1, C_GREY);
+      if (rank == 0) crown(mid, top - 40);
+    }
+  }
+}
+
+static void viewPodium(const UiModel &m, uint32_t ms) {
+  const Podium *pd = curPod; const Race *pr = curPodRace;
+  if (!pd || !pr) { noData(m, ms, "PODIUM"); return; }
+  topBar(m, ms, podiumMode == 1 ? "QUALI TOP 3" : "RACE PODIUM");
+  char cap[32]; strlcpy(cap, pr->name, sizeof(cap)); upper(cap);
+  textC(160, 32, cap, 1, C_GREY);
+  const char *code[3], *name[3], *team[3];
+  for (int i = 0; i < 3; i++) { code[i] = pd->p[i].code; name[i] = pd->p[i].name; team[i] = pd->p[i].team; }
+  drawPodium(code, name, team, nullptr, 160, 134, false, nullptr);
+
+  // counter strip (keeps the countdown visible)
+  const Race *up = upcomingRace(m);
+  if (up) {
+    long d = (long)(up->t[S_RACE] - m.now);
+    cv->fillRect(8, 138, 304, 18, C_RED_DIM);
+    cv->fillRect(8, 138, 4, 18, C_RED);
+    text(18, 143, podiumMode == 1 ? "RACE IN" : "NEXT GP IN", 1, C_GREY);
+    char b[32];
+    long dd = d / 86400, h = (d % 86400) / 3600, mi = (d % 3600) / 60, s = d % 60;
+    if (dd > 0) snprintf(b, sizeof(b), "%ldD %02ld:%02ld:%02ld", dd, h, mi, s);
+    else snprintf(b, sizeof(b), "%02ld:%02ld:%02ld", h, mi, s);
+    text(86, 140, b, 2, C_WHITE);
+    char nm[20]; strlcpy(nm, up->loc, sizeof(nm)); upper(nm);
+    text(W - 14 - strlen(nm) * 6, 143, nm, 1, C_GREY);
+  }
 }
 
 // ----- V_NEXT -----
@@ -547,13 +645,22 @@ static void standingsTitle(char *out, size_t n, const UiModel &m, const char *no
   if (final && y) snprintf(out, n, "%d %s", y, shortName); else strlcpy(out, normal, n);
 }
 
+static const int PODIUM_HDR = 74;
+
 static void viewDrivers(const UiModel &m, uint32_t ms) {
   if (!m.data || !m.data->nDrivers) { noData(m, ms, "DRIVERS"); return; }
   const int rowH = DRV_ROW, win = WIN_BOT - WIN_TOP;
-  float off = listOffset(lists[1], m.data->nDrivers * rowH, win, 0, ms);
+  const bool pod = seasonOver && m.data->nDrivers >= 3;
+  const int hdr = pod ? PODIUM_HDR : 0, first = pod ? 3 : 0;
+  float off = listOffset(lists[1], hdr + (m.data->nDrivers - first) * rowH, win, 0, ms);
   int lead = m.data->drivers[0].pts;
-  for (int i = 0; i < m.data->nDrivers; i++) {
-    int y = WIN_TOP + i * rowH - (int)off;
+  if (pod) {
+    const char *code[3], *name[3], *team[3]; int pts[3];
+    for (int i = 0; i < 3; i++) { const Driver &d = m.data->drivers[i]; code[i] = d.code; name[i] = d.name; team[i] = d.team; pts[i] = d.pts; }
+    drawPodium(code, name, team, pts, 160, WIN_TOP + PODIUM_HDR - 4 - (int)off, true, "CHAMPION");
+  }
+  for (int i = first; i < m.data->nDrivers; i++) {
+    int y = WIN_TOP + hdr + (i - first) * rowH - (int)off;
     if (y + rowH < WIN_TOP || y > WIN_BOT) continue;
     const Driver &d = m.data->drivers[i];
     if (i < 3) cv->fillRect(0, y, W, rowH - 2, C_RED_DIM);
@@ -708,10 +815,13 @@ void ui_detailMove(int dir) {
   viewDir = dir; viewT0 = millis();
 }
 bool ui_openDetailAt(int x, int y) {
-  (void)x;
   if (!curData || y < WIN_TOP || y >= 152) return false;
   if (view == V_DRIVERS && curData->nDrivers) {
-    int i = (int)((y - WIN_TOP + lists[1].off) / DRV_ROW);
+    int cy = (int)(y - WIN_TOP + lists[1].off), i;
+    if (seasonOver && curData->nDrivers >= 3) {
+      if (cy < PODIUM_HDR) i = x < 107 ? 1 : (x < 213 ? 0 : 2);
+      else i = 3 + (cy - PODIUM_HDR) / DRV_ROW;
+    } else i = cy / DRV_ROW;
     if (i >= 0 && i < curData->nDrivers) { detailKind = 1; detailIdx = i; viewDir = 1; viewT0 = millis(); return true; }
   } else if (view == V_TEAMS && curData->nTeams && y >= TEAM_Y0) {
     int i = (y - TEAM_Y0) / TEAM_ROW;
@@ -725,6 +835,7 @@ static void screenRun(const UiModel &m, uint32_t ms) {
   readerWasOpen = false;
   if (detailKind) { screenDetail(m, ms); checker(ms, H - 4, 4); return; }
   switch (view) {
+    case V_PODIUM:   viewPodium(m, ms); break;
     case V_SESSIONS: viewSessions(m, ms); break;
     case V_CALENDAR: viewCalendar(m, ms); break;
     case V_DRIVERS:  viewDrivers(m, ms); break;
@@ -812,7 +923,17 @@ void ui_frame(const UiModel &m) {
   uint32_t ms = millis();
   curData = m.data; curProf = m.prof;
   seasonOver = m.data && m.data->nRaces > 0 && !nextRace(m);
-  if (seasonOver && !viewAllowed(view)) view = V_DRIVERS;
+  {
+    const Podium *pod = nullptr; const Race *pr = nullptr;
+    int pm = computePodiumMode(m, &pod, &pr);
+    curPod = pod; curPodRace = pr;
+    if (pm != podiumMode) {
+      podiumMode = pm; detailKind = 0;
+      if (pm) { view = V_PODIUM; viewDir = 1; viewT0 = ms; }
+      else if (view == V_PODIUM) view = seasonOver ? V_DRIVERS : V_NEXT;
+    }
+  }
+  if ((seasonOver && !viewAllowed(view)) || (!viewAllowed(view))) view = seasonOver ? V_DRIVERS : V_NEXT;
   if (!m.data) detailKind = 0;
   uint32_t t = ms - t0;
   drawBackground(ms);

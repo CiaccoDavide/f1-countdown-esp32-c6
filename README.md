@@ -55,8 +55,9 @@
 - 🔴 **Drivers' & constructors' standings** – team colours, gaps to the leader, points bars.
 - 🔴 **Detail panels** – tap a row for age, height, nationality, titles, wins, podiums, poles (drivers) or base, principal, power unit, titles, chassis (teams).
 - 🔴 **News** – polls the official F1 RSS feed; a pulsing red dot says *"3 NEWS, TAP TO READ"*, the reader crawls title + description Star-Wars style. Read state survives reboots.
+- 🔴 **Podium panels** – from the end of qualifying until lights-out the default screen is the **qualifying top 3** (with the race countdown still visible); for the day after a race it is the **race podium**. After the final race the drivers' standings open with a champion podium.
 - 🔴 **Season-end mode** – after the final race only the standings stay (with a `CHAMPION` tag) until the next calendar is published, then everything returns by itself.
-- 🟢 **Self-updating data** – a GitHub Action rebuilds the calendar and standings every 3 hours; profile data is refreshed with a saved AI-agent prompt.
+- 🟢 **Self-updating data** – a GitHub Action rebuilds the calendar and standings every 30 minutes; profile data is refreshed with a saved AI-agent prompt.
 
 ---
 
@@ -187,7 +188,7 @@ All knobs live in 🔴 `src/config.h` (secrets in `src/secrets.h`).
 ```mermaid
 flowchart LR
     subgraph GH["🟢 GitHub"]
-      ACT["Action (every 3 h)<br/>tools/build_f1_json.py"] --> F1["🟡 data/f1.json"]
+      ACT["Action (every 30 min)<br/>tools/build_f1_json.py"] --> F1["🟡 data/f1.json"]
       AGENT["🤖 You + agent prompt<br/>prompts/refresh-profiles.md"] --> PR["🟡 data/profiles.json"]
     end
     JOLPICA["Jolpica F1 API"] --> ACT
@@ -238,7 +239,7 @@ Drivers keyed by `code` (`ANT`), teams keyed by constructor `id` (`red_bull`). U
 
 ### 🔁 Calendar & standings (automatic)
 
-`.github/workflows/update-f1-data.yml` runs **every 3 hours** (and on demand), executes `tools/build_f1_json.py`, and commits `data/f1.json` **only if it changed**.
+`.github/workflows/update-f1-data.yml` runs **every 30 minutes** (and on demand), executes `tools/build_f1_json.py`, and commits `data/f1.json` **only if it changed**.
 
 ```bash
 python3 -I tools/build_f1_json.py            # run it locally
@@ -312,7 +313,7 @@ Pretend it's later by shifting the clock (seconds) at build time:
 PLATFORMIO_BUILD_FLAGS="-DDEBUG_TIME_OFFSET=691200" pio run -t upload --upload-port /dev/cu.usbmodemXXXX
 ```
 
-🟠 **Reflash a normal build afterwards** — the flag is baked into that firmware.
+🟠 **Reflash a normal build afterwards** — the flag is baked into the flashed firmware, so the board keeps living in the future (and will show "season over") until you do.
 
 ### ✅ Verification checklist after changes
 

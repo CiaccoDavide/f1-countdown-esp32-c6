@@ -76,9 +76,29 @@ if not drivers or not teams:
     standings_season = season - 1
     drivers, teams = drivers_for(standings_season), teams_for(standings_season)
 
+def podium_of(rows):
+    return [{"code": x["Driver"]["code"], "name": ascii_(x["Driver"]["familyName"]).upper(),
+             "team": x["Constructor"]["constructorId"]} for x in rows[:3]]
+
+def last_race_podium(sea):
+    rt = get("/last/results", sea)["RaceTable"]
+    if rt["Races"] and len(rt["Races"][0]["Results"]) >= 3:
+        return {"round": int(rt["round"]), "season": int(rt["season"]), "podium": podium_of(rt["Races"][0]["Results"])}
+    return None
+
+results = {}
+race_res = last_race_podium(season) or last_race_podium(season - 1)
+if race_res:
+    results["race"] = race_res
+upcoming = [r for r in races if r["race"] > now]
+if upcoming:
+    q = get(f'/{upcoming[0]["r"]}/qualifying', season)["RaceTable"]["Races"]
+    if q and len(q[0]["QualifyingResults"]) >= 3:
+        results["quali"] = {"round": upcoming[0]["r"], "season": season, "podium": podium_of(q[0]["QualifyingResults"])}
+
 if not races:
     sys.exit("no races returned; refusing to overwrite data/f1.json")
-out = {"season": season, "standings_season": standings_season, "races": races, "drivers": drivers, "teams": teams}
+out = {"season": season, "standings_season": standings_season, "races": races, "drivers": drivers, "teams": teams, "results": results}
 path = os.path.join(ROOT, "data", "f1.json")
 new = json.dumps(out, separators=(",", ":"), ensure_ascii=True) + "\n"
 old = open(path).read() if os.path.exists(path) else ""
