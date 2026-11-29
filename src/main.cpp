@@ -11,6 +11,11 @@
 
 static F1Data shared;                       // written by net task under dataMutex
 static F1Data snapshot;                     // read by UI loop
+static Profiles profShared, profSnap;
+static uint32_t profSharedVer = 0, profSnapVer = 0;
+#ifndef DEBUG_TIME_OFFSET
+#define DEBUG_TIME_OFFSET 0
+#endif
 static uint32_t sharedVersion = 0, snapVersion = 0;
 static SemaphoreHandle_t dataMutex;
 static volatile NetStage netStage = NET_WIFI;
@@ -55,6 +60,27 @@ static bool fetchData() {
   return true;
 }
 
+static bool fetchProfiles() {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(10000);
+  if (!http.begin(client, PROFILES_URL)) return false;
+  int code = http.GET();
+  Serial.printf("profiles GET -> %d\n", code);
+  if (code != 200) { http.end(); return false; }
+  static Profiles tmp;
+  bool ok = profiles_parse(http.getStream(), tmp);
+  http.end();
+  if (!ok) return false;
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  profShared = tmp;
+  profSharedVer++;
+  xSemaphoreGive(dataMutex);
+  Serial.printf("profiles: %u drivers, %u teams\n", tmp.nD, tmp.nT);
+  return true;
+}
+
 static bool pollOnce() {
   netStage = NET_WIFI;
   if (!connectWifi()) return false;
@@ -68,7 +94,7 @@ static bool pollOnce() {
 }
 
 static void netTask(void *) {
-  uint32_t nextEv = 0, nextNews = 0;
+  uint32_t nextEv = 0, nextNews = 0, nextProf = 0;
   for (;;) {
     if ((int32_t)(millis() - nextEv) >= 0) {
       bool ok = pollOnce();
@@ -81,6 +107,10 @@ static void netTask(void *) {
     if (netReady && WiFi.status() == WL_CONNECTED && (int32_t)(millis() - nextNews) >= 0) {
       bool ok = news_fetch();
       nextNews = millis() + (ok ? NEWS_POLL_MS : 5 * 60 * 1000UL);
+    }
+    if (netReady && WiFi.status() == WL_CONNECTED && (int32_t)(millis() - nextProf) >= 0) {
+      bool ok = fetchProfiles();
+      nextProf = millis() + (ok ? PROFILES_POLL_MS : 10 * 60 * 1000UL);
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
@@ -101,8 +131,14 @@ void loop() {
   if (te != TE_NONE && ui_ready()) {
     if (news_isOpen()) {
       if (te == TE_TAP) news_closeCurrent();
+    } else if (ui_detailOpen()) {
+      if (te == TE_TAP) ui_detailClose();
+      else if (te == TE_LEFT) ui_detailMove(+1);
+      else if (te == TE_RIGHT) ui_detailMove(-1);
     } else switch (te) {
-      case TE_TAP:   if (news_unread() > 0) news_openNewest(); break;
+      case TE_TAP:
+        if (!ui_openDetailAt(touch_tapX(), touch_tapY()) && news_unread() > 0) news_openNewest();
+        break;
       case TE_LEFT:  ui_nav(+1); break;
       case TE_RIGHT: ui_nav(-1); break;
       case TE_UP:    ui_scroll(+1); break;
@@ -121,6 +157,12 @@ void loop() {
     snapVersion = sharedVersion;
     xSemaphoreGive(dataMutex);
   }
+  if (profSharedVer != profSnapVer) {
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    profSnap = profShared;
+    profSnapVer = profSharedVer;
+    xSemaphoreGive(dataMutex);
+  }
 
   UiModel m = {};
   m.stage = netStage;
@@ -128,7 +170,8 @@ void loop() {
   m.failing = netFailing;
   m.lastOk = netLastOk;
   m.lastPollTime = lastPollTime;
-  m.now = time(nullptr);
+  m.now = time(nullptr) + DEBUG_TIME_OFFSET;
+  m.prof = profSnapVer ? &profSnap : nullptr;
   m.data = snapVersion ? &snapshot : nullptr;
   m.unread = news_unread();
   m.reader = news_isOpen();

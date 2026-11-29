@@ -13,6 +13,7 @@ struct UiModel {
   time_t lastPollTime;
   time_t now;
   const F1Data *data;   // null until the first successful fetch
+  const Profiles *prof; // null until profiles.json is fetched
   int unread;
   bool reader;          // news reader overlay open
   char newsTitle[96];
@@ -23,4 +24,8 @@ void ui_begin();
 void ui_frame(const UiModel &m);
 void ui_nav(int dir);      // +1 = next view (swipe left), -1 = previous
 void ui_scroll(int dir);   // +1 = scroll list down (swipe up), -1 = up
+bool ui_detailOpen();
+bool ui_openDetailAt(int x, int y);   // tap on a standings row -> detail panel (true if opened)
+void ui_detailClose();
+void ui_detailMove(int dir);          // next/previous driver or team
 bool ui_ready();   // true once the boot/connect sequence is done

@@ -32,3 +32,7 @@
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 0
 #define TOUCH_DEBUG    1
+
+// ---- Profiles (driver/constructor details, refreshed manually via prompts/refresh-profiles.md) ----
+#define PROFILES_URL     "https://raw.githubusercontent.com/CiaccoDavide/f1-countdown-esp32-c6/main/data/profiles.json"
+#define PROFILES_POLL_MS (24UL * 60UL * 60UL * 1000UL)

@@ -10,6 +10,9 @@ static bool pressed = false, fired = false;
 static int sx0, sy0, sx, sy;
 static uint32_t t0, lastRead;
 static int emptyReads = 0;
+static int tapX = 0, tapY = 0;
+int touch_tapX() { return tapX; }
+int touch_tapY() { return tapY; }
 
 void touch_begin() {
   pinMode(TP_RST, OUTPUT);
@@ -67,7 +70,7 @@ TouchEvent touch_poll() {
     }
   } else if (pressed && ++emptyReads >= 2) {
     pressed = false;
-    if (!fired && abs(sx - sx0) < 25 && abs(sy - sy0) < 25 && now - t0 < 900) { Serial.println("touch: tap"); return TE_TAP; }
+    if (!fired && abs(sx - sx0) < 25 && abs(sy - sy0) < 25 && now - t0 < 900) { tapX = sx; tapY = sy; Serial.printf("touch: tap at %d,%d\n", sx, sy); return TE_TAP; }
   }
   return TE_NONE;
 }

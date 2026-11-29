@@ -1,0 +1,647 @@
+{
+ "meta": {
+  "updated": "2026-11-29",
+  "season": 2026
+ },
+ "drivers": {
+  "ANT": {
+   "full_name": "Andrea Kimi Antonelli",
+   "number": 12,
+   "nationality": "Italian",
+   "dob": "2006-08-25",
+   "height_cm": 172,
+   "weight_kg": null,
+   "birthplace": "Bologna, Italy",
+   "debut_year": 2025,
+   "championships": 1,
+   "wins": 9,
+   "podiums": 19,
+   "poles": 7,
+   "fun_fact": "2026 world champion in his second F1 season",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Kimi_Antonelli",
+    "https://www.formula1.com/en/drivers/kimi-antonelli",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "VER": {
+   "full_name": "Max Emilian Verstappen",
+   "number": 3,
+   "nationality": "Dutch",
+   "dob": "1997-09-30",
+   "height_cm": 181,
+   "weight_kg": null,
+   "birthplace": "Hasselt, Belgium",
+   "debut_year": 2015,
+   "championships": 4,
+   "wins": 75,
+   "podiums": 140,
+   "poles": 51,
+   "fun_fact": "Youngest F1 race starter, aged 17 in 2015",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Max_Verstappen",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "HAM": {
+   "full_name": "Lewis Carl Davidson Hamilton",
+   "number": 44,
+   "nationality": "British",
+   "dob": "1985-01-07",
+   "height_cm": 174,
+   "weight_kg": null,
+   "birthplace": "Stevenage, England",
+   "debut_year": 2007,
+   "championships": 7,
+   "wins": 106,
+   "podiums": 209,
+   "poles": 105,
+   "fun_fact": "Knighted; seven-time world champion",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Lewis_Hamilton",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "RUS": {
+   "full_name": "George William Russell",
+   "number": 63,
+   "nationality": "British",
+   "dob": "1998-02-15",
+   "height_cm": 185,
+   "weight_kg": null,
+   "birthplace": "King's Lynn, England",
+   "debut_year": 2019,
+   "championships": 0,
+   "wins": 8,
+   "podiums": 32,
+   "poles": 13,
+   "fun_fact": "Number 63 came from his brother's rented kart",
+   "sources": [
+    "https://en.wikipedia.org/wiki/George_Russell_(racing_driver)",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "NOR": {
+   "full_name": "Lando Norris",
+   "number": 1,
+   "nationality": "British",
+   "dob": "1999-11-13",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Bristol, England",
+   "debut_year": 2019,
+   "championships": 1,
+   "wins": 14,
+   "podiums": 51,
+   "poles": 20,
+   "fun_fact": "Youngest KF karting world champion, 2014",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Lando_Norris"
+   ]
+  },
+  "LEC": {
+   "full_name": "Charles Marc Herve Perceval Leclerc",
+   "number": 16,
+   "nationality": "Monegasque",
+   "dob": "1997-10-16",
+   "height_cm": 180,
+   "weight_kg": null,
+   "birthplace": "Monte Carlo, Monaco",
+   "debut_year": 2018,
+   "championships": 0,
+   "wins": 9,
+   "podiums": 56,
+   "poles": 27,
+   "fun_fact": "First Monegasque F1 points scorer since 1950",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Charles_Leclerc",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "PIA": {
+   "full_name": "Oscar Jack Piastri",
+   "number": 81,
+   "nationality": "Australian",
+   "dob": "2001-04-06",
+   "height_cm": 178,
+   "weight_kg": null,
+   "birthplace": "Melbourne, Australia",
+   "debut_year": 2023,
+   "championships": 0,
+   "wins": 9,
+   "podiums": 29,
+   "poles": 6,
+   "fun_fact": "Won F3 in 2020 and F2 in 2021 as a rookie",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Oscar_Piastri",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "HAD": {
+   "full_name": "Isack Alexandre Hadjar",
+   "number": 6,
+   "nationality": "French",
+   "dob": "2004-09-28",
+   "height_cm": 167,
+   "weight_kg": null,
+   "birthplace": "Paris, France",
+   "debut_year": 2025,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 4,
+   "poles": 0,
+   "fun_fact": "Named after physicist Isaac Newton",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Isack_Hadjar",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "LAW": {
+   "full_name": "Liam Jared Lawson",
+   "number": 30,
+   "nationality": "New Zealander",
+   "dob": "2002-02-11",
+   "height_cm": 174,
+   "weight_kg": null,
+   "birthplace": "Hastings, New Zealand",
+   "debut_year": 2023,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Plays guitar and has recorded music",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Liam_Lawson",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "GAS": {
+   "full_name": "Pierre Jean-Jacques Gasly",
+   "number": 10,
+   "nationality": "French",
+   "dob": "1996-02-07",
+   "height_cm": 177,
+   "weight_kg": null,
+   "birthplace": "Rouen, France",
+   "debut_year": 2017,
+   "championships": 0,
+   "wins": 1,
+   "podiums": 5,
+   "poles": 1,
+   "fun_fact": "Won the 2020 Italian Grand Prix",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Pierre_Gasly",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "LIN": {
+   "full_name": "Arvid Anand Olof Lindblad",
+   "number": 41,
+   "nationality": "British",
+   "dob": "2007-08-08",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Virginia Water, England",
+   "debut_year": 2026,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Chose 41 because it resembles his initials AL",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Arvid_Lindblad"
+   ]
+  },
+  "COL": {
+   "full_name": "Franco Alejandro Colapinto",
+   "number": 43,
+   "nationality": "Argentine",
+   "dob": "2003-05-27",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Pilar, Argentina",
+   "debut_year": 2024,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "His father sold the family house to fund racing",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Franco_Colapinto"
+   ]
+  },
+  "BEA": {
+   "full_name": "Oliver James Bearman",
+   "number": 87,
+   "nationality": "British",
+   "dob": "2005-05-08",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Chelmsford, England",
+   "debut_year": 2024,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Number 87 was his first karting number",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Oliver_Bearman"
+   ]
+  },
+  "BOR": {
+   "full_name": "Gabriel Lourenzo Bortoleto Oliveira",
+   "number": 5,
+   "nationality": "Brazilian",
+   "dob": "2004-10-14",
+   "height_cm": 184,
+   "weight_kg": null,
+   "birthplace": "Osasco, Brazil",
+   "debut_year": 2025,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Won a 2024 Monza F2 race from last on the grid",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Gabriel_Bortoleto",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "HUL": {
+   "full_name": "Nicolas Hulkenberg",
+   "number": 27,
+   "nationality": "German",
+   "dob": "1987-08-19",
+   "height_cm": 184,
+   "weight_kg": null,
+   "birthplace": "Emmerich am Rhein, Germany",
+   "debut_year": 2010,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 1,
+   "poles": 1,
+   "fun_fact": "Nicknamed The Hulk by his former manager",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Nico_H%C3%BClkenberg",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "SAI": {
+   "full_name": "Carlos Sainz Vazquez de Castro",
+   "number": 55,
+   "nationality": "Spanish",
+   "dob": "1994-09-01",
+   "height_cm": 178,
+   "weight_kg": null,
+   "birthplace": "Madrid, Spain",
+   "debut_year": 2015,
+   "championships": 0,
+   "wins": 4,
+   "podiums": 29,
+   "poles": 6,
+   "fun_fact": "Owns the Boogie Burger restaurant in Madrid",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Carlos_Sainz_Jr.",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "OCO": {
+   "full_name": "Esteban Jose Jean-Pierre Ocon-Khelfane",
+   "number": 31,
+   "nationality": "French",
+   "dob": "1996-09-17",
+   "height_cm": 186,
+   "weight_kg": null,
+   "birthplace": "Evreux, France",
+   "debut_year": 2016,
+   "championships": 0,
+   "wins": 1,
+   "podiums": 4,
+   "poles": 0,
+   "fun_fact": "Won the 2021 Hungarian Grand Prix",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Esteban_Ocon",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "ALO": {
+   "full_name": "Fernando Alonso Diaz",
+   "number": 14,
+   "nationality": "Spanish",
+   "dob": "1981-07-29",
+   "height_cm": 171,
+   "weight_kg": null,
+   "birthplace": "Oviedo, Spain",
+   "debut_year": 2001,
+   "championships": 2,
+   "wins": 32,
+   "podiums": 106,
+   "poles": 22,
+   "fun_fact": "Won both the F1 and WEC drivers' titles",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Fernando_Alonso",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "ALB": {
+   "full_name": "Alexander Philippe Albon Ansusinha",
+   "number": 23,
+   "nationality": "Thai",
+   "dob": "1996-03-23",
+   "height_cm": 186,
+   "weight_kg": null,
+   "birthplace": "London, England",
+   "debut_year": 2019,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 2,
+   "poles": 0,
+   "fun_fact": "Childhood karting friend of George Russell",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Alexander_Albon",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "TSU": {
+   "full_name": "Yuki Tsunoda",
+   "number": 22,
+   "nationality": "Japanese",
+   "dob": "2000-05-11",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Sagamihara, Japan",
+   "debut_year": 2021,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Doubled his karting number 11 to get 22",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Yuki_Tsunoda"
+   ]
+  },
+  "HIR": {
+   "full_name": "Ryo Hirakawa",
+   "number": 50,
+   "nationality": "Japanese",
+   "dob": "1994-03-07",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Kure, Japan",
+   "debut_year": 2026,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Three-time WEC Hypercar champion with Toyota",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Ryo_Hirakawa"
+   ]
+  },
+  "STR": {
+   "full_name": "Lance Stroll",
+   "number": 18,
+   "nationality": "Canadian",
+   "dob": "1998-10-29",
+   "height_cm": 182,
+   "weight_kg": null,
+   "birthplace": "Montreal, Canada",
+   "debut_year": 2017,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 3,
+   "poles": 1,
+   "fun_fact": "Speaks English, French, Dutch and Italian",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Lance_Stroll",
+    "https://www.planetf1.com/news/f1-2026-driver-height-weight",
+    "https://www.formulaonehistory.com/f1-drivers-heights/"
+   ]
+  },
+  "BOT": {
+   "full_name": "Valtteri Viktor Bottas",
+   "number": 77,
+   "nationality": "Finnish",
+   "dob": "1989-08-28",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Nastola, Finland",
+   "debut_year": 2013,
+   "championships": 0,
+   "wins": 10,
+   "podiums": 67,
+   "poles": 20,
+   "fun_fact": "Runner-up in the 2019 and 2020 championships",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Valtteri_Bottas"
+   ]
+  },
+  "PER": {
+   "full_name": "Sergio Michel Perez Mendoza",
+   "number": 11,
+   "nationality": "Mexican",
+   "dob": "1990-01-26",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Guadalajara, Mexico",
+   "debut_year": 2011,
+   "championships": 0,
+   "wins": 6,
+   "podiums": 39,
+   "poles": 3,
+   "fun_fact": "Runner-up in the 2023 championship",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Sergio_P%C3%A9rez"
+   ]
+  },
+  "CAM": {
+   "full_name": "Rafael Chaves Camara",
+   "number": null,
+   "nationality": "Brazilian",
+   "dob": "2005-05-05",
+   "height_cm": null,
+   "weight_kg": null,
+   "birthplace": "Recife, Brazil",
+   "debut_year": 2026,
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "fun_fact": "Won the 2025 FIA Formula 3 Championship",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Rafael_C%C3%A2mara"
+   ]
+  }
+ },
+ "teams": {
+  "mercedes": {
+   "full_name": "Mercedes-AMG Petronas Formula One Team",
+   "base": "Brackley, England",
+   "principal": "Toto Wolff",
+   "founded": 1954,
+   "power_unit": "Mercedes",
+   "championships": 9,
+   "wins": 143,
+   "chassis": "W17",
+   "fun_fact": "Won 3 GPs with the closed-wheel W196 Type Monza",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Mercedes-Benz_in_Formula_One"
+   ]
+  },
+  "ferrari": {
+   "full_name": "Scuderia Ferrari HP",
+   "base": "Maranello, Italy",
+   "principal": "Fred Vasseur",
+   "founded": 1929,
+   "power_unit": "Ferrari",
+   "championships": 16,
+   "wins": null,
+   "chassis": "SF-26",
+   "fun_fact": "Prancing horse emblem came from Francesco Baracca",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Scuderia_Ferrari"
+   ]
+  },
+  "red_bull": {
+   "full_name": "Oracle Red Bull Racing",
+   "base": "Milton Keynes, England",
+   "principal": "Laurent Mekies",
+   "founded": 2005,
+   "power_unit": "Red Bull Ford DM01",
+   "championships": 6,
+   "wins": 134,
+   "chassis": "RB22",
+   "fun_fact": "First podium: Coulthard, Monaco 2006",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Red_Bull_Racing"
+   ]
+  },
+  "mclaren": {
+   "full_name": "McLaren Mastercard F1 Team",
+   "base": "Woking, England",
+   "principal": "Andrea Stella",
+   "founded": 1963,
+   "power_unit": "Mercedes",
+   "championships": 10,
+   "wins": null,
+   "chassis": "MCL40",
+   "fun_fact": "Won Monaco GP, Le Mans and Indy 500",
+   "sources": [
+    "https://en.wikipedia.org/wiki/McLaren"
+   ]
+  },
+  "rb": {
+   "full_name": "Visa Cash App Racing Bulls Formula One Team",
+   "base": "Faenza, Italy",
+   "principal": "Alan Permane",
+   "founded": 2006,
+   "power_unit": "Red Bull Ford DM01",
+   "championships": 0,
+   "wins": null,
+   "chassis": "VCARB 03",
+   "fun_fact": "Raced as Toro Rosso from 2006 to 2019",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Racing_Bulls"
+   ]
+  },
+  "alpine": {
+   "full_name": "BWT Alpine Formula One Team",
+   "base": "Enstone, England",
+   "principal": null,
+   "founded": 1981,
+   "power_unit": "Mercedes",
+   "championships": null,
+   "wins": null,
+   "chassis": "A526",
+   "fun_fact": "Mercedes customer team for the first time in 2026",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Alpine_F1_Team"
+   ]
+  },
+  "haas": {
+   "full_name": "TGR Haas F1 Team",
+   "base": "Kannapolis, United States",
+   "principal": "Ayao Komatsu",
+   "founded": 2014,
+   "power_unit": "Ferrari",
+   "championships": 0,
+   "wins": 0,
+   "chassis": "VF-26",
+   "fun_fact": "Scored points in its first race, Australia 2016",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Haas_F1_Team"
+   ]
+  },
+  "audi": {
+   "full_name": "Audi Revolut F1 Team",
+   "base": "Hinwil, Switzerland",
+   "principal": "Mattia Binotto",
+   "founded": 1993,
+   "power_unit": "Audi AFR 26 Hybrid",
+   "championships": 0,
+   "wins": null,
+   "chassis": "R26",
+   "fun_fact": "Succeeds Sauber, which debuted in F1 in 1993",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Audi_F1_Team"
+   ]
+  },
+  "williams": {
+   "full_name": "Atlassian Williams F1 Team",
+   "base": "Grove, England",
+   "principal": "James Vowles",
+   "founded": 1977,
+   "power_unit": "Mercedes",
+   "championships": 9,
+   "wins": 114,
+   "chassis": "FW48",
+   "fun_fact": "Reached its 100th win at the 1997 British GP",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Williams_Racing"
+   ]
+  },
+  "aston_martin": {
+   "full_name": "Aston Martin Aramco Formula One Team",
+   "base": "Silverstone, England",
+   "principal": "Adrian Newey",
+   "founded": null,
+   "power_unit": "Honda RA626H",
+   "championships": 0,
+   "wins": null,
+   "chassis": "AMR26",
+   "fun_fact": "Runs Honda power units in 2026",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Aston_Martin_in_Formula_One"
+   ]
+  },
+  "cadillac": {
+   "full_name": "Cadillac Formula 1 Team",
+   "base": "Fishers, United States",
+   "principal": "Marcin Budkowski",
+   "founded": null,
+   "power_unit": "Ferrari 067/6",
+   "championships": 0,
+   "wins": 0,
+   "chassis": "MAC-26",
+   "fun_fact": "GM paid a US$450 million entry fee",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Cadillac_in_Formula_One"
+   ]
+  }
+ }
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build data/f1.json (calendar + sessions + standings) from the Jolpica F1 API (Ergast-compatible).
 Stdlib only. Run: python3 -I tools/build_f1_json.py"""
-import json, os, sys, unicodedata, urllib.request
+import datetime, json, os, sys, unicodedata, urllib.request
 
-BASE = "https://api.jolpi.ca/ergast/f1/current"
+BASE = "https://api.jolpi.ca/ergast/f1"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Jolpica circuitId -> id used in src/circuits.h (bacinger/f1-circuits)
@@ -19,8 +19,8 @@ CIRCUIT = {
 SESSIONS = [("fp1", "FirstPractice"), ("fp2", "SecondPractice"), ("fp3", "ThirdPractice"),
             ("sq", "SprintQualifying"), ("s", "Sprint"), ("q", "Qualifying")]
 
-def get(path):
-    req = urllib.request.Request(f"{BASE}{path}.json?limit=100", headers={"User-Agent": "f1-countdown-esp32"})
+def get(path, season="current"):
+    req = urllib.request.Request(f"{BASE}/{season}{path}.json?limit=100", headers={"User-Agent": "f1-countdown-esp32"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)["MRData"]
 
@@ -31,37 +31,54 @@ def iso(o):
     t = o["time"] if o.get("time") else "00:00:00Z"
     return f'{o["date"]}T{t}'
 
-races = []
-for r in get("")["RaceTable"]["Races"]:
-    cid = r["Circuit"]["circuitId"]
-    e = {"r": int(r["round"]),
-         "name": ascii_(r["raceName"]).replace("Grand Prix", "GP"),
-         "loc": ascii_(r["Circuit"]["Location"]["locality"]),
-         "circuit": CIRCUIT.get(cid, ""),
-         "race": iso(r)}
-    for key, field in SESSIONS:
-        if field in r: e[key] = iso(r[field])
-    races.append(e)
+def build_races(season):
+    out = []
+    for r in get("", season)["RaceTable"]["Races"]:
+        cid = r["Circuit"]["circuitId"]
+        e = {"r": int(r["round"]),
+             "name": ascii_(r["raceName"]).replace("Grand Prix", "GP"),
+             "loc": ascii_(r["Circuit"]["Location"]["locality"]),
+             "circuit": CIRCUIT.get(cid, ""),
+             "race": iso(r)}
+        for key, field in SESSIONS:
+            if field in r: e[key] = iso(r[field])
+        out.append(e)
+    return out
 
-ds = get("/driverStandings")["StandingsTable"]["StandingsLists"]
-drivers = []
-if ds:
-    for d in ds[0]["DriverStandings"]:
-        drivers.append({"p": int(d["position"]), "code": d["Driver"]["code"],
-                        "name": ascii_(d["Driver"]["familyName"]).upper(),
-                        "team": d["Constructors"][-1]["constructorId"] if d["Constructors"] else "",
-                        "pts": int(float(d["points"]))})
-cs = get("/constructorStandings")["StandingsTable"]["StandingsLists"]
-teams = []
-if cs:
-    for c in cs[0]["ConstructorStandings"]:
-        teams.append({"p": int(c["position"]), "id": c["Constructor"]["constructorId"],
-                      "name": ascii_(c["Constructor"]["name"]).replace(" F1 Team", ""),
-                      "pts": int(float(c["points"]))})
+def drivers_for(season):
+    ds = get("/driverStandings", season)["StandingsTable"]["StandingsLists"]
+    return [{"p": int(d["position"]), "code": d["Driver"]["code"],
+             "name": ascii_(d["Driver"]["familyName"]).upper(),
+             "team": d["Constructors"][-1]["constructorId"] if d["Constructors"] else "",
+             "pts": int(float(d["points"]))} for d in (ds[0]["DriverStandings"] if ds else [])]
+
+def teams_for(season):
+    cs = get("/constructorStandings", season)["StandingsTable"]["StandingsLists"]
+    return [{"p": int(c["position"]), "id": c["Constructor"]["constructorId"],
+             "name": ascii_(c["Constructor"]["name"]).replace(" F1 Team", ""),
+             "pts": int(float(c["points"]))} for c in (cs[0]["ConstructorStandings"] if cs else [])]
+
+season = int(get("")["RaceTable"]["season"])
+races = build_races("current")
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+if races and max(r["race"] for r in races) < now:           # season finished: has the next calendar been published?
+    try:
+        nxt = build_races(season + 1)
+    except Exception:
+        nxt = []
+    if nxt:
+        races, season = nxt, season + 1
+
+# standings: use the calendar season's; before the first points of a new season fall back to the previous one
+standings_season = season
+drivers, teams = drivers_for(season), teams_for(season)
+if not drivers or not teams:
+    standings_season = season - 1
+    drivers, teams = drivers_for(standings_season), teams_for(standings_season)
 
 if not races:
     sys.exit("no races returned; refusing to overwrite data/f1.json")
-out = {"season": int(races and get("")["RaceTable"]["season"]), "races": races, "drivers": drivers, "teams": teams}
+out = {"season": season, "standings_season": standings_season, "races": races, "drivers": drivers, "teams": teams}
 path = os.path.join(ROOT, "data", "f1.json")
 new = json.dumps(out, separators=(",", ":"), ensure_ascii=True) + "\n"
 old = open(path).read() if os.path.exists(path) else ""

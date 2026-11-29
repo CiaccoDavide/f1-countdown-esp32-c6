@@ -25,6 +25,7 @@ bool f1_parse(Stream &s, F1Data &out) {
 
   out = F1Data();
   out.season = doc["season"] | 0;
+  out.standingsSeason = doc["standings_season"] | out.season;
   static const char *keys[S_N] = {"fp1", "fp2", "fp3", "sq", "s", "q", "race"};
   for (JsonObject r : doc["races"].as<JsonArray>()) {
     if (out.nRaces >= MAX_RACES) break;
@@ -51,4 +52,48 @@ bool f1_parse(Stream &s, F1Data &out) {
     strlcpy(d.name, r["name"] | "", sizeof(d.name));
   }
   return out.nRaces > 0;
+}
+
+bool profiles_parse(Stream &st, Profiles &out) {
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, st);
+  if (err) { Serial.println(err.c_str()); return false; }
+  out = Profiles();
+  for (JsonPair kv : doc["drivers"].as<JsonObject>()) {
+    if (out.nD >= MAX_DPROF) break;
+    JsonObject o = kv.value().as<JsonObject>();
+    DriverProfile &d = out.d[out.nD++];
+    strlcpy(d.code, kv.key().c_str(), sizeof(d.code));
+    strlcpy(d.name, o["full_name"] | "", sizeof(d.name));
+    strlcpy(d.nat, o["nationality"] | "", sizeof(d.nat));
+    strlcpy(d.dob, o["dob"] | "", sizeof(d.dob));
+    strlcpy(d.birthplace, o["birthplace"] | "", sizeof(d.birthplace));
+    strlcpy(d.fact, o["fun_fact"] | "", sizeof(d.fact));
+    d.number = o["number"] | -1; d.height = o["height_cm"] | -1; d.weight = o["weight_kg"] | -1;
+    d.debut = o["debut_year"] | -1; d.titles = o["championships"] | -1;
+    d.wins = o["wins"] | -1; d.podiums = o["podiums"] | -1; d.poles = o["poles"] | -1;
+  }
+  for (JsonPair kv : doc["teams"].as<JsonObject>()) {
+    if (out.nT >= MAX_TPROF) break;
+    JsonObject o = kv.value().as<JsonObject>();
+    TeamProfile &t = out.t[out.nT++];
+    strlcpy(t.id, kv.key().c_str(), sizeof(t.id));
+    strlcpy(t.name, o["full_name"] | "", sizeof(t.name));
+    strlcpy(t.base, o["base"] | "", sizeof(t.base));
+    strlcpy(t.principal, o["principal"] | "", sizeof(t.principal));
+    strlcpy(t.pu, o["power_unit"] | "", sizeof(t.pu));
+    strlcpy(t.chassis, o["chassis"] | "", sizeof(t.chassis));
+    strlcpy(t.fact, o["fun_fact"] | "", sizeof(t.fact));
+    t.founded = o["founded"] | -1; t.titles = o["championships"] | -1; t.wins = o["wins"] | -1;
+  }
+  return out.nD > 0 || out.nT > 0;
+}
+
+const DriverProfile *findDriverProfile(const Profiles *p, const char *code) {
+  if (p) for (int i = 0; i < p->nD; i++) if (!strcmp(p->d[i].code, code)) return &p->d[i];
+  return nullptr;
+}
+const TeamProfile *findTeamProfile(const Profiles *p, const char *id) {
+  if (p) for (int i = 0; i < p->nT; i++) if (!strcmp(p->t[i].id, id)) return &p->t[i];
+  return nullptr;
 }
